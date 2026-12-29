@@ -12,8 +12,8 @@ import { amount } from './rules/menu.js';
 import { KINDS } from './rules/load.js';
 import { getPlan, getTargets, getStage, planFor, bodyWeightOn, fatigueLevel, isLight } from './context.js';
 import { gymView, strength, history, saveGoal, saveExerciseSettings, machineOf, catalog } from './gym.js';
-import { foodDay, listFoods, createFood, removeFood, addEntries, setPantry, likeFood, removeEntry } from './food.js';
-import { menuDay, mealNow, listDishes, swapDish, skipMeal, saveDish, likeDish, putRow, learned } from './menu.js';
+import { foodDay, listFoods, createFood, forgetFood, addEntries, setPantry, likeFood, removeEntry } from './food.js';
+import { menuDay, mealNow, listDishes, swapDish, undoSwap, skipMeal, saveDish, likeDish, learned } from './menu.js';
 import { waterDay, addWater, removeWater, weighDay, measureSweat } from './water.js';
 import { cleanDish, cleanFoods } from './ai.js';
 import { weekFacts, decide } from './progress.js';
@@ -68,6 +68,11 @@ export const clearMessages = (db) => db.exec('DELETE FROM messages');
 
 // ---------- Lo que se hace al momento ----------
 // Cada una devuelve lo que se le contesta a la IA (out), lo que ve el usuario (label) y cómo deshacerlo
+// "Cena: costillas, cerveza, unas 1.670 kcal"
+function mealLabel(db, u) {
+  const rows = foodDay(db, u.date).meals.find((m) => m.key === u.meal).entries.filter((e) => u.ids.includes(e.id)), kcal = rows.reduce((a, e) => a + e.kcal, 0), rough = rows.some((e) => e.estimated);
+  return `${MEALS[u.meal]}${u.ayer ? ' de ayer' : ''}: ${rows.map((e) => e.name.toLowerCase()).join(', ')}, ${rough ? 'unas ' : ''}${kc(rough ? Math.round(kcal / 10) * 10 : Math.round(kcal))} kcal`;
+}
 const NOW = {
   apuntar_comida(db, i, { today, now }) {
     const foods = listFoods(db), date = i.ayer ? addDays(today, -1) : today, items = (i.alimentos ?? []).map((a) => {
@@ -77,18 +82,19 @@ const NOW = {
       if (macroKcal(ok.per100) > ok.per100.kcal * 1.35 + 25) throw new AppError(`Las kcal de ${a.nombre} no cuadran con sus macros: por 4/4/9 saldrían unas ${Math.round(macroKcal(ok.per100))} por 100 g. Corrígelo.`);
       return { ...ok, remember: true, outside: a.de_fuera === true }; // se guarda, y la próxima vez ya se sabe
     });
-    const { ids } = addEntries(db, { date, meal: i.momento, items }), rows = foodDay(db, date).meals.find((m) => m.key === i.momento).entries.filter((e) => ids.includes(e.id)), kcal = rows.reduce((a, e) => a + e.kcal, 0), rough = rows.some((e) => e.estimated);
-    return { label: `${MEALS[i.momento]}${i.ayer ? ' de ayer' : ''}: ${rows.map((e) => e.name.toLowerCase()).join(', ')}, ${rough ? 'unas ' : ''}${kc(rough ? Math.round(kcal / 10) * 10 : Math.round(kcal))} kcal`, undo: { kind: 'comida', ids }, out: { apuntado: rows.map((e) => ({ nombre: e.name, gramos: e.grams, kcal: Math.round(e.kcal), proteina_g: Math.round(e.protein) })), menu: menuText(db, date, now) } };
+    const { ids } = addEntries(db, { date, meal: i.momento, items }), rows = foodDay(db, date).meals.find((m) => m.key === i.momento).entries.filter((e) => ids.includes(e.id)), known = new Set(foods.map((f) => f.id));
+    const undo = { kind: 'comida', ids, date, meal: i.momento, ayer: Boolean(i.ayer), made: rows.map((e) => e.food_id).filter((id) => id && !known.has(id)) };
+    return { label: mealLabel(db, undo), undo, out: { apuntado: rows.map((e) => ({ nombre: e.name, gramos: e.grams, kcal: Math.round(e.kcal), proteina_g: Math.round(e.protein) })), menu: menuText(db, date, now) } };
   },
   cambiar_plato(db, i, { today, now }) {
-    const date = i.dia === 'manana' ? addDays(today, 1) : today, { before } = swapDish(db, date, i.momento, { reason: i.motivo, pick: i.plato || null }, now), menu = menuText(db, date, now);
-    return { label: `${MEALS[i.momento]}${i.dia === 'manana' ? ' de mañana' : ''}: ahora toca ${menu.comidas.find((m) => m.momento === i.momento).plato?.toLowerCase() ?? 'otra cosa'}`, undo: { kind: 'menu', row: before }, out: menu };
+    const date = i.dia === 'manana' ? addDays(today, 1) : today, { before, log, liked } = swapDish(db, date, i.momento, { reason: i.motivo, pick: i.plato || null }, now), menu = menuText(db, date, now);
+    return { label: `${MEALS[i.momento]}${i.dia === 'manana' ? ' de mañana' : ''}: ahora toca ${menu.comidas.find((m) => m.momento === i.momento).plato?.toLowerCase() ?? 'otra cosa'}`, undo: { kind: 'menu', row: before, log, liked }, out: menu };
   },
   poner_plato(db, i, { today, now }) {
     const home = new Set(listFoods(db).filter((f) => f.pantry).map((f) => f.id)), d = cleanDish({ ...i, momentos: [i.momento] }, [i.momento]), date = i.dia === 'manana' ? addDays(today, 1) : today;
     if (!d.items.length || d.items.some((x) => !home.has(x.food_id))) throw new AppError('Algún ingrediente no está en "en_casa". Usa solo sus id.');
-    const { id } = saveDish(db, d, today), { before } = swapDish(db, date, i.momento, { pick: `r${id}` }, now);
-    return { label: `${MEALS[i.momento]}${i.dia === 'manana' ? ' de mañana' : ''}: ahora toca ${d.name.toLowerCase()}`, undo: { kind: 'menu', row: before }, out: menuText(db, date, now) };
+    const { id, made } = saveDish(db, d, today), { before } = swapDish(db, date, i.momento, { pick: `r${id}` }, now);
+    return { label: `${MEALS[i.momento]}${i.dia === 'manana' ? ' de mañana' : ''}: ahora toca ${d.name.toLowerCase()}`, undo: { kind: 'menu', row: before, dish: made ? id : null }, out: menuText(db, date, now) };
   },
   saltar_comida(db, i, { today, now }) { const date = i.dia === 'manana' ? addDays(today, 1) : today, { before } = skipMeal(db, date, i.momento, i.saltar); return { label: i.saltar ? `${i.dia === 'manana' ? 'Mañana' : 'Hoy'}, sin ${THE_MEAL[i.momento].split(' ')[1]}` : `${MEALS[i.momento]}: otra vez en el menú`, undo: { kind: 'menu', row: before }, out: menuText(db, date, now) }; },
   guardar_alimentos(db, i, { today, now }) {
@@ -125,8 +131,8 @@ const NOW = {
   ver_ejercicio(db, i) { const h = history(db, i.ejercicio), m = machineOf(db, i.ejercicio); return { out: { ejercicio: h.name, movia_antes_kg: h.settings.previousMax, mejor: h.best, objetivo: h.goal, maquina: m ? [m.name, m.notes, m.look].filter(Boolean).join('. ') : null, sesiones: h.sessions.slice(-15).map((x) => ({ fecha: x.date, series: setsText(h.load, x.sets), fuerza_estimada_kg: x.e1rm })) } }; },
 };
 const UNDO = {
-  comida: (db, u) => { for (const id of u.ids) try { removeEntry(db, id); } catch { /* ya lo había quitado */ } }, menu: (db, u) => putRow(db, u.row), agua: (db, u) => removeWater(db, u.id), actividad: (db, u) => removeActivity(db, u.id), nota: (db, u) => removeNote(db, u.id),
-  despensa: (db, u) => { for (const [id, on] of u.rows) setPantry(db, id, on); }, cocina: (db, u) => { for (const id of u.made) try { removeFood(db, id); } catch { /* ya no estaba */ } for (const [id, on] of u.back) setPantry(db, id, on); }, gusto: (db, u) => (u.food ? likeFood : likeDish)(db, u.id, u.liked), registro: (db, u) => saveLog(db, u.date, u.prev),
+  comida: (db, u) => { for (const id of u.ids) try { removeEntry(db, id); } catch { /* ya lo había quitado */ } for (const id of u.made ?? []) forgetFood(db, id); }, menu: undoSwap, agua: (db, u) => removeWater(db, u.id), actividad: (db, u) => removeActivity(db, u.id), nota: (db, u) => removeNote(db, u.id),
+  despensa: (db, u) => { for (const [id, on] of u.rows) setPantry(db, id, on); }, cocina: (db, u) => { for (const id of u.made) forgetFood(db, id); for (const [id, on] of u.back) setPantry(db, id, on); }, gusto: (db, u) => (u.food ? likeFood : likeDish)(db, u.id, u.liked), registro: (db, u) => saveLog(db, u.date, u.prev),
 };
 
 // write: guarda un cambio entero (o nada). onAct: avisa a la pantalla de que algo ha cambiado
@@ -162,10 +168,32 @@ export function tellLocal(db, { message, today, now }) {
   const add = db.prepare("INSERT INTO messages (at, role, body, actions, place) VALUES (?, ?, ?, ?, 'comida')"); add.run(now.getTime(), 'user', body, '[]'); add.run(now.getTime() + 1, 'assistant', say, JSON.stringify([{ name: ml ? 'apuntar_agua' : 'apuntar_comida', label: r.label, undo: r.undo, done: true }]));
   return true;
 }
-// Deshace algo que el entrenador apuntó al momento
+// ---------- Deshacer: borra del todo, también de la conversación ----------
+// Guarda lo que queda de un mensaje. Si ya no queda nada, se va entero, con lo que escribí yo.
+function keep(db, m, actions) {
+  if (actions.length) return db.prepare('UPDATE messages SET actions = ? WHERE id = ?').run(JSON.stringify(actions), m.id);
+  const ask = db.prepare("SELECT id FROM messages WHERE id < ? AND role = 'user' ORDER BY id DESC LIMIT 1").get(m.id); for (const id of [m.id, ask?.id]) if (id) db.prepare('DELETE FROM messages WHERE id = ?').run(id);
+}
 export function undoAction(db, messageId, index) {
-  const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(messageId)), actions = m ? JSON.parse(m.actions) : [], a = actions[index]; if (!a?.undo || a.undone) throw new AppError('Eso ya no se puede deshacer');
-  UNDO[a.undo.kind](db, a.undo); a.undone = true; db.prepare('UPDATE messages SET actions = ? WHERE id = ?').run(JSON.stringify(actions), m.id);
+  const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(messageId)), actions = m ? JSON.parse(m.actions) : [], a = actions[index]; if (!a?.undo) throw new AppError('Eso ya no se puede deshacer');
+  UNDO[a.undo.kind](db, a.undo); keep(db, m, actions.filter((_, i) => i !== index));
+}
+// Si algo se borra desde su pantalla, tampoco sigue en la conversación
+export function dropTrace(db, kind, id) {
+  for (const m of db.prepare('SELECT * FROM messages WHERE actions LIKE ?').all(`%"kind":"${kind}"%`)) {
+    let hit = false; const left = JSON.parse(m.actions).filter((a) => {
+      const u = a.undo; if (u?.kind !== kind || !(u.ids ?? [u.id]).includes(id)) return true; hit = true; if (!u.ids) return false;
+      u.ids = u.ids.filter((x) => x !== id); if (u.ids.length && u.date) a.label = mealLabel(db, u); return u.ids.length > 0;
+    }); if (hit) keep(db, m, left);
+  }
+}
+// La primera versión solo tachaba lo deshecho: esto lo termina de borrar. Devuelve si había algo.
+export function purgeUndone(db) {
+  const old = db.prepare(`SELECT * FROM messages WHERE actions LIKE '%"undone":true%'`).all(); if (!old.length) return false;
+  for (const m of old) keep(db, m, JSON.parse(m.actions).filter((a) => !a.undone));
+  const used = new Set(db.prepare('SELECT items FROM recipes').all().flatMap((r) => JSON.parse(r.items).map((i) => i.food_id)));
+  for (const f of db.prepare('SELECT id FROM foods WHERE estimated = 1 AND pantry = 0 AND liked = 0').all()) if (!used.has(f.id)) forgetFood(db, f.id);
+  return true;
 }
 
 // Texto del botón de cada propuesta

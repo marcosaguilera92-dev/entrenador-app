@@ -18,7 +18,7 @@ export function rich(text) {
 }
 
 // Lo ya apuntado, con "Deshacer"; y las propuestas, con su botón para confirmar
-const noted = (m, a, i) => h('div', { class: `apuntado${a.undone ? ' deshecho' : ''}` }, icon('hecho'), h('span', {}, a.label), m && a.undo && !a.undone ? h('button', { class: 'enlace', 'aria-label': `Deshacer: ${a.label}`, onclick: () => act(() => c().undoAction(m.id, i), 'Deshecho') }, 'Deshacer') : null);
+const noted = (m, a, i) => h('div', { class: 'apuntado' }, icon('hecho'), h('span', {}, a.label), m && a.undo ? h('button', { class: 'enlace', 'aria-label': `Deshacer: ${a.label}`, onclick: () => act(() => c().undoAction(m.id, i), 'Borrado') }, 'Deshacer') : null);
 export function bubble(m) {
   const now = m.actions.map((a, i) => [a, i]).filter(([a]) => !a.input), ask = m.actions.map((a, i) => [a, i]).filter(([a]) => a.input), todo = ask.filter(([a]) => !a.done);
   return h('div', { class: `globo ${m.role === 'user' ? 'mio' : ''}` }, now.map(([a, i]) => noted(m, a, i)), rich(m.body),

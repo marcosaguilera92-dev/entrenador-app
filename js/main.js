@@ -20,6 +20,7 @@ const VIEWS = { ...Object.fromEntries(Object.entries(TABS).map(([k, [, v]]) => [
 const route = () => { const [name, part] = location.hash.slice(1).split('/'); return VIEWS[name] ? [name, part] : ['hoy']; };
 
 const strip = h('button', { class: 'tira-descanso', hidden: true, onclick: () => { location.hash = '#gimnasio'; } });
+const version = h('button', { class: 'tira-descanso version', hidden: true, onclick: () => location.reload() }, 'Hay una versión nueva: toca para ponerla');
 app.render = () => {
   if (!app.ready) return;
   clearTimers(); app.refresh = null; const [name, part] = route();
@@ -42,14 +43,16 @@ async function start() {
   const save = () => store.saveSoon(() => db.bytes(), () => toast('No se ha podido guardar. ¿Queda espacio en el móvil?', true));
   const ai = createAi({ key: () => store.apiKey, model: () => app.core.model() });
   app.core = createCore({ db, ai, onChange: save }); app.state = freshState(); day = app.core.today();
-  $tabs.replaceChildren(strip, ...Object.entries(TABS).map(([k, [t]]) => h('a', { href: `#${k}`, 'data-tab': k }, icon(k), h('span', {}, t))));
+  $tabs.replaceChildren(strip, version, ...Object.entries(TABS).map(([k, [t]]) => h('a', { href: `#${k}`, 'data-tab': k }, icon(k), h('span', {}, t))));
   const enter = () => { if (!app.core.hasPlan()) return viewSetup(enter); app.ready = true; app.render(); navigator.storage?.persist?.(); };
   if (await store.hasPin() && await store.resume()) enter(); else askPin(enter);
   setInterval(tickStrip, 500); onRest(tickStrip);
 }
 start().catch((e) => { console.error(e); show(h('div', { class: 'cab' }, h('h1', {}, 'No puedo arrancar'), h('p', {}, 'Cierra la app del todo y vuelve a abrirla. Si sigue igual, actualiza el iPhone: hace falta iOS 16.4 o posterior.'), h('p', { class: 'apagado peq' }, e.message))); });
 if ('serviceWorker' in navigator) {
-  const had = Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) toast('Versión nueva lista: cierra la app y ábrela otra vez'); });
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  let had = Boolean(navigator.serviceWorker.controller); // la primera vez no es una versión nueva: es la instalación
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) version.hidden = false; had = true; });
+  navigator.serviceWorker.register('sw.js').then((r) => { // el iPhone deja la app dormida días: al volver, mira si hay algo nuevo (cada media hora como mucho)
+    let asked = Date.now(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - asked > 1_800_000) { asked = Date.now(); r.update().catch(() => {}); } });
+  }).catch(() => {});
 }

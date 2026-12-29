@@ -97,7 +97,7 @@ function slotRow(s, m, d, { next = false, future = false }) {
   const own = d.meals.find((x) => x.key === s.key), date = m.date, kcal = (n, plan) => h('span', { class: `plato-kcal${plan ? ' previsto' : ''}` }, fmtInt(n), h('small', {}, ' kcal')), dish = s.dish, open = () => go({ view: 'plato', meal: s.key });
   const dishButton = dish && h('button', { class: 'plato-menu', onclick: open }, h('strong', {}, dish.name), h('span', { class: 'apagado' }, recipeLine(dish)), dish.habit ? h('span', { class: 'apagado' }, `Como casi siempre ${dish.habit.work ? 'los días de trabajo' : 'los días libres'}`) : null);
   const eat = (label, cls) => h('button', { class: cls, onclick: () => act(() => { c().eatPlanned(date, s.key); }, 'Apuntado') }, label), change = () => h('button', { onclick: () => go({ view: 'cambiar', meal: s.key }) }, 'Cambiarlo');
-  const body = s.state === 'hecho' ? h('ul', { class: 'platos' }, own.entries.map(entryRow))
+  const body = s.state === 'hecho' ? [h('ul', { class: 'platos' }, own.entries.map(entryRow)), own.entries.length > 1 ? h('button', { class: 'enlace todo', onclick: () => { if (confirm(`¿Borrar todo lo de ${THE_MEAL[s.key]}?`)) act(() => c().clearMeal(date, s.key), 'Borrado'); } }, 'Borrar todo') : null]
     : s.state === 'saltada' ? h('p', { class: 'apagado' }, date < d.today ? 'Te la saltaste. ' : future ? 'Ese día te la saltas. ' : 'Hoy te la saltas. ', h('button', { class: 'enlace', onclick: () => act(() => c().skipMeal(date, s.key, false)) }, 'Volver a ponerla'))
       : s.state === 'pasado' ? h('p', { class: 'apagado' }, 'Nada apuntado.')
         : s.state === 'sin_apuntar' ? [h('p', {}, '¿Qué has tomado?'), dish ? h('p', { class: 'apagado' }, `Tocaba ${lower(dish.name)}.`) : null, h('div', { class: 'acciones' }, dish ? eat('Eso mismo', '') : null, h('button', { onclick: () => { const b = document.getElementById('que'); b.value = `En ${THE_MEAL[s.key]} he tomado `; b.focus(); b.dispatchEvent(new Event('input')); } }, 'Otra cosa'), h('button', { onclick: () => act(() => c().skipMeal(date, s.key, true)) }, 'Nada'))]
@@ -120,7 +120,7 @@ function entryRow(e) {
   edit.append(...[
     e.grams ? stepper(e.unit === 'ml' ? 'Mililitros' : 'Gramos', e.grams, 10, 0, (v) => { grams = v; }) : null,
     h('div', { class: 'par' },
-      h('button', { onclick: () => { if (confirm(`¿Quitar ${e.name}?`)) act(() => c().removeEntry(e.id), 'Quitado'); } }, 'Quitar'),
+      h('button', { onclick: () => { if (confirm(`¿Quitar ${e.name}?`)) act(() => c().removeEntry(e.id), 'Borrado'); } }, 'Quitar'),
       e.grams ? h('button', { class: 'principal', onclick: () => {
         if (!grams) return toast('Escribe los gramos', true);
         act(() => c().resizeEntry(e.id, { grams }), 'Guardado');

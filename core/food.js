@@ -109,7 +109,14 @@ export function resizeEntry(db, id, b) {
   const [kcal, protein, carbs, fat] = MACROS.map((n) => (e[n] == null ? null : round((e[n] * grams) / e.grams, 1)));
   db.prepare('UPDATE meal_entries SET grams = ?, kcal = ?, protein = ?, carbs = ?, fat = ? WHERE id = ?').run(grams, kcal, protein, carbs, fat, e.id);
 }
-export const removeEntry = (db, id) => { db.prepare('DELETE FROM meal_entries WHERE id = ?').run(entry(db, id).id); };
+// Borra del todo un alimento que se guardó solo, si ya no lo usa nada
+export const forgetFood = (db, id) => { if (!db.prepare('SELECT 1 x FROM meal_entries WHERE food_id = ?').get(id)) db.prepare('DELETE FROM foods WHERE id = ?').run(id); };
+// Quitar algo comido lo borra entero: también lo de fuera que se guardó con ello, y deja de contar como plato comido
+export function removeEntry(db, id) {
+  const e = entry(db, id); db.prepare('DELETE FROM meal_entries WHERE id = ?').run(e.id);
+  if (e.food_id && db.prepare('SELECT outside FROM foods WHERE id = ?').get(e.food_id)?.outside) forgetFood(db, e.food_id);
+  if (!db.prepare('SELECT 1 x FROM meal_entries WHERE date = ? AND meal = ?').get(e.date, e.meal)) db.prepare("DELETE FROM dish_log WHERE date = ? AND meal = ? AND what = 'comido'").run(e.date, e.meal);
+}
 
 export async function readLabel(ai, photo) {
   const read = await ai.readLabel(photo), food = toPer100(read);

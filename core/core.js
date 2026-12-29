@@ -23,7 +23,8 @@ import { DEFAULT_MODEL } from './ai.js';
 export function createCore({ db, ai, now = () => new Date(), onChange = () => {} }) {
   const today = () => todayOf(now());
   const write = (fn) => (...a) => { const out = db.tx(() => fn(...a)); onChange(); return out ?? { ok: true }; };
-  const readAi = (fn) => async (...a) => fn(...a);
+  const readAi = (fn) => async (...a) => fn(...a), dropEntry = (id) => { food.removeEntry(db, id); coach.dropTrace(db, 'comida', Number(id)); };
+  if (db.tx(() => coach.purgeUndone(db))) onChange();
   const setFatigue = (date, level) => db.prepare('INSERT INTO fatigue (week_monday, level) VALUES (?, ?) ON CONFLICT(week_monday) DO UPDATE SET level = excluded.level').run(mondayOf(isoDate(date)), num(level, { min: 0, max: 3, int: true, name: 'Nivel', need: true }));
 
   // Tira de temporada: fase de cada semana (al menos 16, o 4 más que la actual)
@@ -67,7 +68,7 @@ export function createCore({ db, ai, now = () => new Date(), onChange = () => {}
     },
     saveLog: write((date, b) => well.saveLog(db, date, b)),
     setFatigue: write(setFatigue),
-    addActivity: write((b) => well.addActivity(db, b)), removeActivity: write((id) => well.removeActivity(db, id)),
+    addActivity: write((b) => well.addActivity(db, b)), removeActivity: write((id) => { well.removeActivity(db, id); coach.dropTrace(db, 'actividad', Number(id)); }),
 
     // ---------- Gimnasio ----------
     gym: (date, day) => gym.gymView(db, isoDate(date), day ? oneOf(day, Object.keys(ctx.getPlan(db).routine), 'Rutina') : null),
@@ -83,7 +84,7 @@ export function createCore({ db, ai, now = () => new Date(), onChange = () => {}
     // ---------- Comida ----------
     foodDay: (date) => ({ today: today(), ...food.foodDay(db, isoDate(date)) }), foods: () => food.listFoods(db),
     createFood: write((b) => food.createFood(db, b)), updateFood: write((id, b) => food.updateFood(db, id, b)), removeFood: write((id) => food.removeFood(db, id)), setPantry: write((id, on) => food.setPantry(db, id, on)),
-    addEntries: write((b) => food.addEntries(db, b)), resizeEntry: write((id, b) => food.resizeEntry(db, id, b)), removeEntry: write((id) => food.removeEntry(db, id)),
+    addEntries: write((b) => food.addEntries(db, b)), resizeEntry: write((id, b) => food.resizeEntry(db, id, b)), removeEntry: write(dropEntry), clearMeal: write((date, meal) => { for (const e of food.foodDay(db, isoDate(date)).meals.find((m) => m.key === meal)?.entries ?? []) dropEntry(e.id); }),
     readLabel: readAi((photo) => food.readLabel(ai, image(photo))), readDish: readAi((photo) => food.readDish(db, ai, image(photo))), parseText: readAi((t) => food.parseText(db, ai, t)), likeFood: write((id, v) => food.likeFood(db, id, v)),
 
     // ---------- Menú y platos ----------
@@ -96,7 +97,7 @@ export function createCore({ db, ai, now = () => new Date(), onChange = () => {}
     inventDishes: async (b) => { const list = await menu.inventDishes(db, ai, { date: today(), ...b }); db.tx(() => { for (const d of list) menu.saveDish(db, d, today()); }); onChange(); return { count: list.length }; },
 
     // ---------- Agua y pesadas ----------
-    water: (date) => water.waterDay(db, isoDate(date), now()), addWater: write((b) => water.addWater(db, b, now())), removeWater: write((id) => water.removeWater(db, id)), measureSweat: write((b) => water.measureSweat(db, b)),
+    water: (date) => water.waterDay(db, isoDate(date), now()), addWater: write((b) => water.addWater(db, b, now())), removeWater: write((id) => { water.removeWater(db, id); coach.dropTrace(db, 'agua', Number(id)); }), measureSweat: write((b) => water.measureSweat(db, b)),
     calendar: (o) => toIcs(reminders({ ...o, schedule: ctx.getPlan(db).schedule, dayKeys: DAY_KEYS, weighDays: water.weighDays(db) }), today()),
     weigh: (date) => water.weighDay(db, isoDate(date), now()),
 
@@ -111,7 +112,7 @@ export function createCore({ db, ai, now = () => new Date(), onChange = () => {}
     chat: async (message, onText, { place = null, onAct } = {}) => { const r = await coach.chat(db, ai, { message, today: today(), now: now(), onText, onAct, place, write: (fn) => { const out = db.tx(fn); onChange(); return out; } }); db.tx(() => r.save()); onChange(); },
     tellLocal: (message) => { const ok = db.tx(() => coach.tellLocal(db, { message, today: today(), now: now() })); if (ok) onChange(); return ok; },
     runAction: write((id, i) => coach.runAction(db, id, i, setFatigue)), undoAction: write((id, i) => coach.undoAction(db, id, i)),
-    notes: () => well.listNotes(db), addNote: write((b) => well.addNote(db, today(), b)), removeNote: write((id) => well.removeNote(db, id)),
+    notes: () => well.listNotes(db), addNote: write((b) => well.addNote(db, today(), b)), removeNote: write((id) => { well.removeNote(db, id); coach.dropTrace(db, 'nota', Number(id)); }),
 
     // ---------- Copia ----------
     exportData: () => exportData(db, now()), backupDone: write(() => setSetting(db, 'last_backup', today())),

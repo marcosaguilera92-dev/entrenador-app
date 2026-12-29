@@ -30,9 +30,9 @@ function readDish(db, b, date) {
 export function saveDish(db, b, date) {
   const d = readDish(db, b, date), old = db.prepare('SELECT id, meals FROM recipes WHERE name = ? COLLATE NOCASE').get(d.name);
   if (old) { d.meals = JSON.stringify([...new Set([...JSON.parse(old.meals), ...JSON.parse(d.meals)])]); db.prepare('UPDATE recipes SET minutes = :minutes, items = :items, steps = :steps, extras = :extras, meals = :meals WHERE id = :id').run({ ...d, id: old.id }); return { id: old.id }; }
-  return { id: Number(db.prepare('INSERT INTO recipes (name, minutes, items, steps, extras, meals, created) VALUES (:name, :minutes, :items, :steps, :extras, :meals, :created)').run(d).lastInsertRowid) };
+  return { id: Number(db.prepare('INSERT INTO recipes (name, minutes, items, steps, extras, meals, created) VALUES (:name, :minutes, :items, :steps, :extras, :meals, :created)').run(d).lastInsertRowid), made: true };
 }
-export const removeDish = (db, id) => { db.prepare('DELETE FROM recipes WHERE id = ?').run(Number(id)); };
+export function removeDish(db, id) { db.prepare('DELETE FROM recipes WHERE id = ?').run(Number(id)); db.prepare('DELETE FROM dish_log WHERE dish = ?').run(`r${id}`); db.prepare('UPDATE menu SET pick = NULL WHERE pick = ?').run(`r${id}`); }
 export const likeDish = (db, id, liked) => { db.prepare('UPDATE recipes SET liked = ? WHERE id = ?').run(Math.sign(Number(liked) || 0), Number(id)); };
 
 export function listDishes(db, foods = listFoods(db)) {
@@ -106,14 +106,18 @@ export function otherDishes(db, date, meal, now) {
 // Cambia el plato de una comida. reason: 'no_apetece' (hoy), 'no_gusta' (nunca más) u 'otro'. pick: uno
 // concreto. Si no queda ninguno, la comida se queda sin plato y se pide uno nuevo.
 export function swapDish(db, date, meal, { reason = 'otro', pick = null }, now) {
-  const r = row(db, date, meal), before = { ...r }, next = pick ?? otherDishes(db, date, meal, now)[0]?.key ?? null;
+  const r = row(db, date, meal), before = { ...r }, next = pick ?? otherDishes(db, date, meal, now)[0]?.key ?? null; let log = null, liked = null; // log y liked: para poder deshacerlo entero
   if (pick && !candidates(db, date, listFoods(db)).some((d) => d.key === pick)) throw new AppError('Ese plato no se puede hacer con lo que tienes en casa');
   if (r.pick && r.pick !== next) {
     r.banned = JSON.stringify([...new Set([...JSON.parse(r.banned), r.pick])]);
-    if (reason !== 'otro') db.prepare("INSERT INTO dish_log (dish, date, meal, what) VALUES (?, ?, ?, 'no')").run(r.pick, date, meal);
-    if (reason === 'no_gusta' && r.pick.startsWith('r')) likeDish(db, r.pick.slice(1), -1);
+    if (reason !== 'otro') log = Number(db.prepare("INSERT INTO dish_log (dish, date, meal, what) VALUES (?, ?, ?, 'no')").run(r.pick, date, meal).lastInsertRowid);
+    if (reason === 'no_gusta' && r.pick.startsWith('r')) { const id = Number(r.pick.slice(1)); liked = { id, prev: db.prepare('SELECT liked FROM recipes WHERE id = ?').get(id)?.liked ?? 0 }; likeDish(db, id, -1); }
   }
-  putRow(db, { ...r, pick: next, skipped: 0, banned: JSON.stringify(JSON.parse(r.banned).filter((k) => k !== next)) }); return { before };
+  putRow(db, { ...r, pick: next, skipped: 0, banned: JSON.stringify(JSON.parse(r.banned).filter((k) => k !== next)) }); return { before, log, liked };
+}
+// Deshace un cambio de menú: el plato que había, y como si no se hubiera rechazado
+export function undoSwap(db, { row: r, log, liked, dish }) {
+  putRow(db, r); if (log) db.prepare('DELETE FROM dish_log WHERE id = ?').run(log); if (liked) likeDish(db, liked.id, liked.prev); if (dish) removeDish(db, dish);
 }
 export function skipMeal(db, date, meal, on) { const r = row(db, date, meal); putRow(db, { ...r, skipped: on ? 1 : 0 }); return { before: r }; }
 
