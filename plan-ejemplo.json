@@ -1,0 +1,15 @@
+{
+  "app": "entrenador", "tipo": "plan", "version": 1,
+  "perfil": { "objetivo": "Plan de ejemplo para probar la app" },
+  "inicio": "2027-01-04",
+  "metas": { "kcal": 2400, "proteina_min": 120, "proteina_max": 160, "peso": 75, "pasos": 8000 },
+  "horario": {
+    "lunes": [["18:00", "19:00", "gimnasio", "Gimnasio"]], "miercoles": [["18:00", "19:00", "gimnasio", "Gimnasio"]], "viernes": [["18:00", "19:00", "gimnasio", "Gimnasio"]]
+  },
+  "rutina": {
+    "lunes": { "titulo": "Empuje", "ejercicios": [{ "id": "press_banca", "series": 3, "reps": [6, 8], "rir": [2, 2] }, { "id": "press_militar", "series": 3, "reps": [8, 10], "rir": [2, 2] }, { "id": "triceps_cuerda", "series": 3, "reps": [10, 12], "rir": [1, 1] }] },
+    "miercoles": { "titulo": "Tirón", "ejercicios": [{ "id": "dominadas", "series": 3, "reps": [5, 8], "rir": [2, 2] }, { "id": "remo_sentado_polea", "series": 3, "reps": [8, 10], "rir": [2, 2] }, { "id": "curl_martillo", "series": 3, "reps": [8, 10], "rir": [1, 1] }] },
+    "viernes": { "titulo": "Hombro y core", "ejercicios": [{ "id": "laterales", "series": 3, "reps": [12, 15], "rir": [1, 1] }, { "id": "face_pull", "series": 3, "reps": [15, 15], "rir": [2, 2] }, { "id": "rueda_abdominal", "series": 3, "reps": [8, 10], "rir": [2, 2] }] }
+  },
+  "descarga": { "cada": 6 }
+}

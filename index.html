@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://api.anthropic.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Entrenador</title>
+  <meta name="theme-color" content="#000000">
+  <meta name="robots" content="noindex">
+  <meta name="referrer" content="no-referrer">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Entrenador">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" href="icon-180.png">
+  <link rel="preload" href="fuentes/bigshoulders.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/estilo.css">
+  <!-- modulos -->
+  <link rel="modulepreload" href="js/main.js">
+  <link rel="modulepreload" href="vendor/sql.js">
+  <link rel="modulepreload" href="core/db.js">
+  <link rel="modulepreload" href="core/core.js">
+  <link rel="modulepreload" href="core/util.js">
+  <link rel="modulepreload" href="core/rules/dates.js">
+  <link rel="modulepreload" href="core/rules/plan.js">
+  <link rel="modulepreload" href="core/rules/exercises.js">
+  <link rel="modulepreload" href="core/rules/calories.js">
+  <link rel="modulepreload" href="core/rules/nutrition.js">
+  <link rel="modulepreload" href="core/rules/evidence.js">
+  <link rel="modulepreload" href="core/rules/calendar.js">
+  <link rel="modulepreload" href="core/context.js">
+  <link rel="modulepreload" href="core/gym.js">
+  <link rel="modulepreload" href="core/rules/progression.js">
+  <link rel="modulepreload" href="core/rules/plates.js">
+  <link rel="modulepreload" href="core/food.js">
+  <link rel="modulepreload" href="core/rules/foodtext.js">
+  <link rel="modulepreload" href="core/menu.js">
+  <link rel="modulepreload" href="core/rules/menu.js">
+  <link rel="modulepreload" href="core/rules/cook.js">
+  <link rel="modulepreload" href="core/wellness.js">
+  <link rel="modulepreload" href="core/rules/load.js">
+  <link rel="modulepreload" href="core/water.js">
+  <link rel="modulepreload" href="core/rules/water.js">
+  <link rel="modulepreload" href="core/rules/weigh.js">
+  <link rel="modulepreload" href="core/rules/weight.js">
+  <link rel="modulepreload" href="core/progress.js">
+  <link rel="modulepreload" href="core/rules/review.js">
+  <link rel="modulepreload" href="core/coach.js">
+  <link rel="modulepreload" href="core/ai.js">
+  <link rel="modulepreload" href="core/backup.js">
+  <link rel="modulepreload" href="js/store.js">
+  <link rel="modulepreload" href="js/ui.js">
+  <link rel="modulepreload" href="js/hoy.js">
+  <link rel="modulepreload" href="js/gimnasio.js">
+  <link rel="modulepreload" href="js/fotos.js">
+  <link rel="modulepreload" href="js/fotos-lista.js">
+  <link rel="modulepreload" href="js/timer.js">
+  <link rel="modulepreload" href="js/progreso.js">
+  <link rel="modulepreload" href="js/grafica.js">
+  <link rel="modulepreload" href="js/agua.js">
+  <link rel="modulepreload" href="js/comida.js">
+  <link rel="modulepreload" href="js/charla.js">
+  <link rel="modulepreload" href="js/entrenador.js">
+  <link rel="modulepreload" href="js/ajustes.js">
+  <link rel="modulepreload" href="js/inicio.js">
+  <link rel="modulepreload" href="js/editor.js">
+  <link rel="modulepreload" href="js/evidencia.js">
+  <link rel="preload" href="vendor/sql.wasm" as="fetch" type="application/wasm" crossorigin>
+  <!-- /modulos -->
+</head>
+<body>
+  <main id="app"></main>
+  <nav id="tabs" aria-label="Secciones" hidden></nav>
+  <div id="toast" role="status" hidden></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
