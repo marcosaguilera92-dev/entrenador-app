@@ -1,7 +1,8 @@
 // Objetivo automático de cada ejercicio a partir de la última sesión.
 // Reglas:
 //  - Primera vez: 60 % de lo que movía antes.
-//  - Tope de repeticiones en todas las series con el RIR marcado → sube el incremento mínimo.
+//  - Tope de repeticiones en todas las series → sube el incremento mínimo. Si apunto el RIR (las
+//    repeticiones que me quedaban), además tiene que llegar al marcado.
 //  - La mitad de las series o más por debajo del mínimo → baja un 5 %.
 //  - En otro caso, mismo peso y una repetición más.
 //
@@ -48,7 +49,7 @@ export function computeTarget(rx, last, { previousMax = null, currentMax = null,
 
   // --- Hay una sesión anterior ---
   const lastWeight = last[0].weight ?? 0;
-  const allTop = last.every((s) => s.reps >= rx.repsMax && s.rir != null && s.rir >= rx.rirMin);
+  const allTop = last.every((s) => s.reps >= rx.repsMax && (s.rir == null || s.rir >= rx.rirMin)), known = last.every((s) => s.rir != null);
   const belowMin = last.filter((s) => s.reps < rx.repsMin).length;
   const halfOrMoreBelow = belowMin >= last.length / 2;
 
@@ -65,7 +66,7 @@ export function computeTarget(rx, last, { previousMax = null, currentMax = null,
     // Las guías recomiendan saltos del 2 al 10 %; con pesos pequeños el mínimo puede pasarse
     const jump = !isBody && lastWeight > 0 ? Math.round((increment / lastWeight) * 100) : 0;
     return { kind: 'subir', weight, reps: repsList(() => rx.repsMin),
-      reason: `Tope de repeticiones en todas las series con RIR ${rx.rirMin} o más: sube ${es(increment)} kg.${jump > 10 ? ` Es un salto del ${jump} %, más de lo recomendado: si hay un peso intermedio, úsalo.` : ''}` };
+      reason: `Llegaste al tope de repeticiones en todas las series${known ? ` con RIR ${rx.rirMin} o más` : ''}: sube ${es(increment)} kg.${jump > 10 ? ` Es un salto del ${jump} %, más de lo recomendado: si hay un peso intermedio, úsalo.` : ''}` };
   }
 
   if (halfOrMoreBelow) {
@@ -92,10 +93,10 @@ export function computeTarget(rx, last, { previousMax = null, currentMax = null,
     reason: 'Mismo peso y una repetición más por serie.' };
 }
 
-// Fuerza estimada para una repetición (fórmula de Epley, contando las que quedaban en
-// reserva). Es una estimación para comparar series distintas, no un peso que probar.
+// Fuerza estimada para una repetición (fórmula de Epley, contando las que quedaban en reserva;
+// si no se apuntaron, se suponen 2, que es lo que marca el plan). Es una estimación para comparar series distintas, no un peso que probar.
 export function e1rm(load, { weight, reps, rir }, bodyWeight = null) {
   if (load === 'sin_carga' || weight == null || !reps) return null;
   const total = load === 'corporal' ? (bodyWeight ?? 75) + weight : weight;
-  return total > 0 ? Math.round(total * (1 + (reps + Math.min(rir ?? 0, 5)) / 30) * 10) / 10 : null;
+  return total > 0 ? Math.round(total * (1 + (reps + Math.min(rir ?? 2, 5)) / 30) * 10) / 10 : null;
 }

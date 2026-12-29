@@ -16,10 +16,11 @@ export const removeWater = (db, id) => { db.prepare('DELETE FROM water WHERE id 
 const drinksOn = (db, date) => db.prepare('SELECT * FROM water WHERE date = ? ORDER BY id').all(date).map((d) => ({ ...d, mins: clockMins(d.at) })).sort((a, b) => a.mins - b.mins);
 const totalOn = (db, date) => db.prepare('SELECT SUM(ml) n FROM water WHERE date = ?').get(date).n ?? 0;
 
-// Cuándo empieza y acaba el día, y los entrenos: lo apuntado manda sobre lo previsto
+// Cuándo empieza y acaba el día, y los entrenos: lo apuntado manda sobre lo previsto. Antes de empezar
+// el plan (semana 0) lo previsto es solo una vista previa: no cuenta
 function dayShape(db, date) {
-  const items = planFor(db, date).items.filter((i) => !i.removed && i.start), first = items.find((i) => i.type !== 'dormir'), bed = items.find((i) => i.type === 'dormir')?.start ?? '23:45', acts = db.prepare('SELECT kind, minutes FROM activities WHERE date = ?').all(date);
-  const len = (i) => (i.end ? clockMins(i.end) - clockMins(i.start) : i.type === 'partido' ? 90 : 45), planned = items.filter((i) => i.type in SWEAT), kinds = new Set(acts.map((a) => a.kind));
+  const plan = planFor(db, date), items = plan.items.filter((i) => !i.removed && i.start), first = items.find((i) => i.type !== 'dormir'), bed = items.find((i) => i.type === 'dormir')?.start ?? '23:45', acts = db.prepare('SELECT kind, minutes FROM activities WHERE date = ?').all(date);
+  const len = (i) => (i.end ? clockMins(i.end) - clockMins(i.start) : i.type === 'partido' ? 90 : 45), planned = plan.week ? items.filter((i) => i.type in SWEAT) : [], kinds = new Set(acts.map((a) => a.kind));
   const load = [...acts, ...planned.filter((i) => !kinds.has(i.type)).map((i) => ({ kind: i.type, minutes: len(i) }))].map((a) => ({ kind: a.kind, minutes: a.minutes }));
   return { wake: Math.min(540, first ? clockMins(first.start) - (first.type === 'desayuno' ? 15 : 60) : 540), bed: clockMins(bed), load, sessions: planned.filter((i) => i.type !== 'movilidad').map((i) => ({ kind: i.type, label: i.type === 'partido' ? 'El partido' : i.label.split(':')[0], start: clockMins(i.start), end: clockMins(i.start) + len(i) })) };
 }
@@ -31,6 +32,8 @@ export function waterDay(db, date, now) {
   const expected = isToday ? Math.round(expectedBy(minsOf(now), { goal: g.goal, wake: s.wake, bed: s.bed })) : null;
   return { date, ...g, expected, drunk: drinks.reduce((a, d) => a + d.ml, 0), drinks, sweat: sweatOf(db), advice: isToday ? waterAdvice({ now: minsOf(now), wake: s.wake, bed: s.bed, goal: g.goal, drinks, sessions: s.sessions }) : null, evening: isToday && minsOf(now) >= Math.min(s.bed - 180, 20 * 60), bed: s.bed };
 }
+// Los últimos 7 días, para verlos juntos
+export const waterWeek = (db, date) => Array.from({ length: 7 }, (_, i) => { const d = addDays(date, i - 6); return { date: d, ml: totalOn(db, d), goal: goalOn(db, d) }; });
 // Medir cuánto sudo: ajusta el objetivo de los días con ese deporte
 export function measureSweat(db, b) {
   const kind = b.kind in SWEAT ? b.kind : 'otro', o = { min: 30, max: 250, need: true }, r = sweatTest({ before: num(b.before, { ...o, name: 'Peso antes' }), after: num(b.after, { ...o, name: 'Peso después' }), drunk: num(b.drunk, { min: 0, max: 6000, name: 'Bebido' }) ?? 0, minutes: num(b.minutes, { min: 15, max: 300, int: true, name: 'Minutos', need: true }) });

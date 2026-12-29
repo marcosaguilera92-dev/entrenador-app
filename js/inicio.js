@@ -1,4 +1,5 @@
-// Primera vez y desbloqueo: instalar en el iPhone, crear el PIN, cargar el plan y mis pesos.
+// Primera vez y desbloqueo: instalar en el iPhone, crear el PIN, cargar el plan y la clave. Además, la
+// pantalla con todos mis pesos de una vez (se abre desde Progreso).
 import { app, h, icon, show, toast, attempt, act, busy, readJsonFile, field, numInput, backHead, $tabs } from './ui.js';
 import { hasPin, createPin, unlock, validPin, saveApiKey, wipe } from './store.js';
 import { EXERCISES } from '../core/rules/exercises.js';
@@ -38,23 +39,23 @@ const fileButton = (text, cls, onFile) => { const i = h('input', { type: 'file',
 export function viewSetup(done) {
   $tabs.hidden = true; const c = app.core;
   show(h('div', { class: 'bienvenida' }, photo('h-futbol'), h('div', { class: 'bienvenida-texto' }, h('h1', {}, 'Carga tu plan'), h('p', {}, 'Tu horario, tu rutina y tus objetivos van en un archivo que se queda en este móvil.'),
-    fileButton('Cargar mi plan', 'principal ancho grande', async (f) => { c.loadPlan(await readJsonFile(f)); toast('Plan cargado'); viewWeights(done, true); }),
+    fileButton('Cargar mi plan', 'principal ancho grande', async (f) => { c.loadPlan(await readJsonFile(f)); toast('Plan cargado'); viewKey(done); }),
     fileButton('Recuperar una copia', 'ancho', async (f) => { const r = c.importData(await readJsonFile(f)); toast(`Recuperados ${r.count} registros`); done(); }),
     h('button', { class: 'enlace', onclick: () => attempt(async () => { c.loadPlan(await (await fetch('plan-ejemplo.json')).json()); done(); }) }, 'Probar con un plan de ejemplo'))));
 }
 
 // Todos mis pesos de antes y de ahora, de una vez
-export function viewWeights(done, first = false) {
+export function viewWeights(done) {
   const c = app.core, list = c.catalog().filter((x) => EXERCISES[x.id].load !== 'sin_carga'), v = {}, goals = { on: true };
   const row = (x) => { const s = c.exerciseSettings(x.id), body = EXERCISES[x.id].load === 'corporal', ex = v[x.id] = {}, extra = body ? { inputmode: 'text' } : {}; return h('fieldset', { class: 'pesos' }, h('legend', {}, x.name, body ? h('small', {}, ' lastre; en negativo, ayuda') : EXERCISES[x.id].load === 'mancuernas' ? h('small', {}, ' kg de cada mancuerna') : null),
     field(`a-${x.id}`, 'Antes', numInput(`a-${x.id}`, s.previousMax, (n) => { ex.previous_max = n; }, extra), 'kg'), field(`r-${x.id}`, 'Repeticiones', numInput(`r-${x.id}`, s.previousReps, (n) => { ex.previous_reps = n; })), field(`n-${x.id}`, 'Ahora', numInput(`n-${x.id}`, s.currentMax, (n) => { ex.current_max = n; }, extra), 'kg')); };
   const save = h('button', { class: 'principal ancho grande', type: 'submit' }, 'Guardar mis pesos');
-  show(first ? h('header', { class: 'cab' }, h('h1', {}, 'Tus pesos')) : backHead('Tus pesos', done), h('p', { class: 'texto' }, 'Pon lo que movías antes del parón: empezarás al 60 % y subirás desde ahí. Si ya sabes lo que mueves ahora, ponlo y empezamos en ese peso.'), h('p', { class: 'apagado' }, 'Deja en blanco lo que no recuerdes: te lo preguntaré al llegar a ese ejercicio. ', h('a', { href: '#evidencia/vuelta' }, first ? '' : 'En qué se basa')),
+  show(backHead('Tus pesos', done), h('p', { class: 'texto' }, 'Pon lo que movías antes del parón: empezarás al 60 % y subirás desde ahí. Si ya sabes lo que mueves ahora, ponlo y empezamos en ese peso.'), h('p', { class: 'apagado' }, 'Deja en blanco lo que no recuerdes: en ese ejercicio empezarás con lo que apuntes el primer día. ', h('a', { href: '#evidencia/vuelta' }, 'En qué se basa')),
     h('form', { onsubmit: (e) => { e.preventDefault(); busy(save, 'Guardando…', async () => {
       for (const [id, b] of Object.entries(v)) { if (Object.values(b).some(Number.isNaN)) throw Object.assign(new Error(`Revisa los números de ${EXERCISES[id].name}`), { status: 400 }); if (Object.keys(b).length) c.saveExercise(id, b); }
       if (goals.on) for (const { id } of list) { const s = c.exerciseSettings(id); if (s.previousMax != null && !c.history(id).goal) c.saveGoal(id, { weight: s.previousMax, reps: s.previousReps ?? list.find((x) => x.id === id).repsMin }); }
-      toast('Guardado'); if (first) viewKey(done); else done();
-    }); } }, list.map(row), h('label', { class: 'marcar' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { goals.on = e.target.checked; } }), 'Ponerme como objetivo recuperar mis pesos de antes'), save, first ? h('button', { class: 'ancho', type: 'button', onclick: () => viewKey(done) }, 'Ahora no') : null)); scrollTo(0, 0);
+      toast('Guardado'); done();
+    }); } }, list.map(row), h('label', { class: 'marcar' }, h('input', { type: 'checkbox', checked: true, onchange: (e) => { goals.on = e.target.checked; } }), 'Ponerme como meta recuperar mis pesos de antes'), save)); scrollTo(0, 0);
 }
 
 export function keyForm(after) {

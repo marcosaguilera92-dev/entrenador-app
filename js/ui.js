@@ -5,8 +5,11 @@ export { addDays };
 export const $app = document.getElementById('app'), $tabs = document.getElementById('tabs'), $toast = document.getElementById('toast');
 // Lo pone en marcha main.js
 // refresh: lo pone una pantalla que sabe repintarse sin perder lo que estás escribiendo
-export const app = { core: null, state: null, render: () => {}, refresh: null };
-export const freshState = () => ({ date: app.core?.today() ?? null, day: null, ex: 0, drafts: {}, food: { view: 'dia' }, machine: null, prog: 'fuerza', range: 84 });
+export const app = { core: null, state: null, render: () => {}, refresh: null, next: null };
+export const freshState = () => ({ date: app.core?.today() ?? null, day: null, ex: 0, drafts: {}, food: { view: 'dia' }, machine: null, prog: 'balance', range: 84, open: {}, vital: 'agua' }); // open: qué secciones plegadas he abierto
+
+// Ir a otra pantalla dejándola en un punto concreto (main.js aplica el estado al cambiar)
+export function goTo(hash, state = {}) { if (location.hash === hash) { Object.assign(app.state, state); app.render(); scrollTo(0, 0); } else { app.next = state; location.hash = hash; } }
 
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -32,7 +35,15 @@ const ICONS = {
   lista: ['M8.5 7H20', 'M8.5 12H20', 'M8.5 17H20', 'M4.5 7h.01', 'M4.5 12h.01', 'M4.5 17h.01'], casa: ['M4 11l8-6.5 8 6.5', 'M6.5 9.5V19h11V9.5', 'M10 19v-5h4v5'],
   atras: ['M14.5 6l-6 6 6 6'], delante: ['M9.5 6l6 6-6 6'], menos: ['M6 12h12'], mas: ['M6 12h12', 'M12 6v12'], hecho: ['M5 12.5l4.5 4.5L19 7.5'], quitar: ['M7 7l10 10', 'M17 7L7 17'],
   gota: ['M12 3.8c3.6 4.3 6 7 6 10.2a6 6 0 0 1-12 0c0-3.2 2.4-5.9 6-10.2z'], corazon: ['M12 19.5l-7.2-7.2a4.4 4.4 0 0 1 7.2-4.9 4.4 4.4 0 0 1 7.2 4.9z'], cambiar: ['M4.5 8h14', 'M15.5 5l3 3-3 3', 'M19.5 16h-14', 'M8.5 13l-3 3 3 3'],
-  pausa: ['M9 6v12', 'M15 6v12'], seguir: ['M8.5 6l9 6-9 6z'], reloj: ['M12 20a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15z', 'M12 8.5v4l2.5 2', 'M9.5 2.8h5'], enviar: ['M12 19V5.5', 'M6 11l6-6 6 6'], meta: ['M6 20V4.5', 'M6 5h12l-2.5 4L18 13H6'],
+  pausa: ['M9 6v12', 'M15 6v12'], seguir: ['M8.5 6l9 6-9 6z'], reloj: ['M12 20a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15z', 'M12 8.5v4l2.5 2', 'M9.5 2.8h5'],
+  balon: ['M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17z', 'M12 8.3l3.5 2.5-1.3 4.1H9.8l-1.3-4.1z', 'M12 3.5v4.8', 'M20 9.6l-4.5 1.2', 'M17 18.8l-2.8-3.9', 'M7 18.8l2.8-3.9', 'M4 9.6l4.5 1.2'],
+  guante: ['M8 16v-2.8C5.9 12.8 4.8 11 5.6 9.4c.5-1.1 1.6-1.4 2.4-1.1C8.2 5.8 10 4 12.6 4h1.6C17 4 19 6 19 8.8V12a4 4 0 0 1-2.5 3.7v.3', 'M8 16h8.5v4H8z', 'M8 8.3c1.5.4 2.2 1.6 2.2 3.2h3'],
+  pasos: ['M8.2 4.5c1.7 0 2.8 1.7 2.6 4l-.5 4.2H6.6L6 8.6C5.7 6.2 6.6 4.5 8.2 4.5z', 'M6.8 15.2h3.4l-.1 1a1.7 1.7 0 0 1-3.3 0z', 'M15.8 7.5c1.6 0 2.5 1.7 2.2 4l-.6 4.2h-3.7l-.5-4.2c-.2-2.3.9-4 2.6-4z', 'M13.8 18.2h3.4l-.1 1a1.7 1.7 0 0 1-3.3 0z'],
+  cama: ['M3.5 18.5V6', 'M3.5 14.5h17v4', 'M20.5 14.5v-2a3 3 0 0 0-3-3H10v5', 'M6.8 11.7a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8z'], luna: ['M19.5 14.2A8 8 0 1 1 9.8 4.5a6.4 6.4 0 0 0 9.7 9.7z'],
+  maletin: ['M4 8.5h16V19H4z', 'M9 8.5v-3h6v3', 'M4 13h16'], cubiertos: ['M7.5 4v16', 'M5 4v4.5a2.5 2.5 0 0 0 5 0V4', 'M16.5 20V4c2.5 1 3 4 3 6.5s-1 3.5-3 3.5'], sitio: ['M12 20.5c4-4.5 6-7.6 6-10.3a6 6 0 0 0-12 0c0 2.7 2 5.8 6 10.3z', 'M12 12.3a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z'],
+  estirar: ['M12 6.3a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z', 'M5 8c2 1.8 4.2 2.7 7 2.7S17 9.8 19 8', 'M12 10.7v4.6', 'M8 21l4-5.7L16 21'], llama: ['M12 20.5c3.6 0 6-2.3 6-5.6 0-3.9-3.6-5.2-3.4-9.9-3 1-5 3.7-4.6 6.9-1-.5-1.6-1.4-1.7-2.5C6.7 11 6 12.9 6 14.9c0 3.3 2.4 5.6 6 5.6z'],
+  chats: ['M4 5.5h11.5v8H9.5l-3 2.5v-2.5H4z', 'M18.5 9H20v8h-1.5v2.5L15.5 17H11'], nuevo: ['M19.5 13v6.5h-15v-15H11', 'M10 14l.6-3.2L17.5 4l2.6 2.6-6.9 6.8z'], reiniciar: ['M5 12a7 7 0 0 1 12-4.9L19 9', 'M19 4.5V9h-4.5', 'M19 12a7 7 0 0 1-12 4.9L5 15', 'M5 19.5V15h4.5'], puntos: ['M5.5 12h.01', 'M12 12h.01', 'M18.5 12h.01'],
+  pegar: ['M8 6H5.5v14h13V6H16', 'M9 4.2h6V8H9z', 'M8.5 12.5h7', 'M8.5 16h4.5'], buscar: ['M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13z', 'M15.3 15.3L20 20'], enviar: ['M12 19V5.5', 'M6 11l6-6 6 6'], meta: ['M6 20V4.5', 'M6 5h12l-2.5 4L18 13H6'],
 };
 export function icon(name) {
   const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
@@ -42,14 +53,15 @@ export function icon(name) {
 }
 
 export const show = (...nodes) => $app.replaceChildren(...nodes.flat(Infinity).filter((n) => n instanceof Node));
-export function toast(msg, isError = false) {
-  $toast.textContent = msg; $toast.className = isError ? 'error' : ''; $toast.hidden = false;
-  clearTimeout(toast.t); toast.t = setTimeout(() => { $toast.hidden = true; }, isError ? 4500 : 1900);
+// undo: qué hacer si toca "Deshacer" en el propio aviso
+export function toast(msg, isError = false, undo = null) {
+  $toast.replaceChildren(h('span', {}, msg), undo ? h('button', { onclick: () => { $toast.hidden = true; undo(); } }, 'Deshacer') : ''); $toast.className = isError ? 'error' : ''; $toast.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => { $toast.hidden = true; }, isError ? 4500 : undo ? 4200 : 1900);
 }
 // Ejecuta una acción y enseña el error si falla
 export const attempt = async (fn) => { try { return await fn(); } catch (e) { if (!e.status) console.error(e); toast(e.status ? e.message : `Algo ha fallado: ${e.message}`, true); } };
-// Cambia un dato y repinta
-export const act = (fn, msg) => attempt(async () => { await fn(); if (msg) toast(msg); (app.refresh ?? app.render)(); });
+// Cambia un dato y repinta. undo(lo que devolvió): cómo quitarlo desde el propio aviso
+export const act = (fn, msg, undo = null) => attempt(async () => { const out = await fn(); if (msg) toast(msg, false, undo && (() => act(() => undo(out), 'Borrado'))); (app.refresh ?? app.render)(); });
 // Botón que mientras trabaja lo dice y no deja pulsar dos veces
 export async function busy(button, text, fn) {
   const old = [...button.childNodes]; button.disabled = true; button.replaceChildren(text);
@@ -85,6 +97,18 @@ export const bigKg = (w, load) => (w == null ? ['?', 'kg'] : load === 'corporal'
 export const photoHead = (photo, content, { small = false, corner = null } = {}) => h('header', { class: `portada${small ? ' baja' : ''}` },
   h('img', { src: `fotos/${photo}.avif`, alt: '', width: 1170, height: 1230, decoding: 'async' }), corner ? h('div', { class: 'esquina' }, corner) : null, h('div', { class: 'portada-texto' }, content));
 export const backHead = (title, back, extra) => h('header', { class: 'subcab' }, h('button', { 'aria-label': 'Volver', onclick: back }, icon('atras')), h('h1', {}, title), extra);
+
+// Sección plegada: a la vista, el título y su dato; el resto, al tocar. Recuerda si estaba abierta.
+// content: una función, para no calcular nada hasta que se abre
+export function fold(id, title, value, content, { open = false, cls = '' } = {}) {
+  const saved = app.state.open ??= {}, isOpen = saved[id] ?? open, body = h('div', { class: 'doblado' }), fill = () => { if (!body.childNodes.length) body.append(...[content()].flat(Infinity).filter((n) => n instanceof Node)); }; if (isOpen) fill();
+  return h('details', { class: `doblez ${cls}`, open: isOpen, ontoggle: (e) => { saved[id] = e.currentTarget.open; if (saved[id]) fill(); } }, h('summary', {}, h('span', { class: 'doblez-titulo' }, title), h('span', { class: 'doblez-dato' }, value)), body);
+}
+// Tabla: la primera columna es el nombre. Fila: [celda, …] o { cells, onclick, cls }
+export function table(head, rows, foot = null) {
+  const row = (r, tag = 'td') => { const { cells, onclick, cls = null } = Array.isArray(r) ? { cells: r } : r; return h('tr', { class: cls }, cells.map((c, i) => (i ? h(tag, {}, c) : h('th', { scope: 'row' }, onclick ? h('button', { class: 'fila', onclick }, c) : c)))); };
+  return h('table', { class: 'tabla' }, head ? h('thead', {}, h('tr', {}, head.map((t) => h('th', { scope: 'col' }, t)))) : null, h('tbody', {}, rows.filter(Boolean).map((r) => row(r))), foot ? h('tfoot', {}, row(foot)) : null);
+}
 
 // from: desde dónde empieza a contar si está vacío
 export function stepper(label, value, step, min, onChange, { signed = false, from = 0 } = {}) {

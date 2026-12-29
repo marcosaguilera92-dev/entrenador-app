@@ -17,10 +17,12 @@ import { menuDay, mealNow, listDishes, swapDish, undoSwap, skipMeal, saveDish, l
 import { waterDay, addWater, removeWater, weighDay, measureSweat } from './water.js';
 import { cleanDish, cleanFoods } from './ai.js';
 import { weekFacts, decide } from './progress.js';
-import { getLog, saveLog, activitiesOn, addActivity, removeActivity, feeling, listNotes, addNote, removeNote, weekSteps } from './wellness.js';
+import { getLog, saveLog, activitiesOn, addActivity, removeActivity, feeling, listNotes, addNote, removeNote, stepsView } from './wellness.js';
+import { balanceText } from './balance.js';
+import { WINDOW, foodChat, messagesOf, chatMemory, searchChats, record, dropEmpty } from './chats.js';
 
 const kg = (load, w) => (w == null ? null : load === 'corporal' ? (w === 0 ? 'sin lastre' : w > 0 ? `+${w} kg de lastre` : `${-w} kg de ayuda`) : `${w} kg${load === 'mancuernas' ? ' cada una' : ''}`);
-const setsText = (load, sets) => sets.map((s) => `${kg(load, s.weight) ?? ''} x${s.reps} RIR ${s.rir ?? '?'}`.trim()).join('; ');
+const setsText = (load, sets) => sets.map((s) => `${kg(load, s.weight) ?? ''} x${s.reps}${s.rir == null ? '' : ` RIR ${s.rir}`}`.trim()).join('; ');
 
 // El menú de un día en pocas palabras, para la IA. Los números son los de la app.
 export function menuText(db, date, now) {
@@ -33,9 +35,10 @@ const foodLine = (f) => `${f.id}: ${f.name}${f.brand ? `, ${f.brand}` : ''}${f.s
 
 // Foto de la situación actual. Es lo único del usuario que viaja a la IA, junto con el chat.
 // food: hablamos de comida; no hace falta mandar los pesos ni la rutina
-export function coachData(db, today, now, { food = false } = {}) {
+// chat: en qué conversación estamos, para no repetirle lo que ya va en ella
+export function coachData(db, today, now, { food = false, chat = null } = {}) {
   const foods = listFoods(db), w = waterDay(db, today, now), z = weighDay(db, today, now), plan = getPlan(db), p = planFor(db, today), t = getTargets(db), g = gymView(db, today), monday = mondayOf(today), d = decide(db, today);
-  const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 7)), facts = weekFacts(db, monday, today);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 7)), facts = weekFacts(db, monday, today), st = stepsView(db, today, today, t.steps);
   const item = (i) => `${i.start ?? ''}${i.end ? `-${i.end}` : ''} ${i.label}${i.removed ? ` (quitado: ${i.reason})` : ''}`.trim();
   const all = {
     ahora: `${p.dayName} ${today}, ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
@@ -49,10 +52,10 @@ export function coachData(db, today, now, { food = false } = {}) {
     valoracion_de_la_app: feeling(db, today), semana_cargada_nivel: fatigueLevel(db, today),
     ultimos_dias: days.map((x) => { const l = getLog(db, x), a = activitiesOn(db, x); return l.weight || l.energy || l.sleep_h || l.note || a.length ? { fecha: x, peso: l.weight, sueno_h: l.sleep_h, energia: l.energy, agujetas: l.soreness, nota: l.note, actividades: a.map((y) => `${y.name} ${y.minutes} min${y.rpe ? `, esfuerzo ${y.rpe}` : ''}`) } : null; }).filter(Boolean),
     actividades_hoy: activitiesOn(db, today).map((y) => `${y.name} ${y.minutes} min${y.rpe ? `, esfuerzo ${y.rpe}` : ''}`),
-    semana_en_curso: { peso: facts.peso, comida: facts.comida, deporte: facts.deporte, pasos: weekSteps(db, today, t.steps) }, calorias: d.text,
+    semana_en_curso: { peso: facts.peso, comida: facts.comida, deporte: facts.deporte }, pasos: { hoy: st.day, media_7_dias: st.week.average, media_28_dias: st.month.average, objetivo_de_media: st.goal }, balance: balanceText(db, today, now), calorias: d.text,
     menu_hoy: menuText(db, today, now), comido_estos_dias: days.slice(-3).map((x) => { const e = foodDay(db, x); return e.count ? `${x}, ${Math.round(e.total.kcal)} kcal: ${e.meals.filter((m) => m.entries.length).map((m) => `${m.key}, ${m.entries.map((y) => y.name.toLowerCase()).join(' y ')}`).join('; ')}` : null; }).filter(Boolean), en_casa: foods.filter((x) => x.pantry).slice(0, 90).map(foodLine), otros_alimentos: foods.filter((x) => !x.pantry).slice(0, 40).map((x) => `${foodLine(x)}${x.outside ? ', de fuera' : ''}, ${round(x.kcal)} kcal por 100`),
     platos_disponibles: listDishes(db, foods).filter((d) => d.liked >= 0 && d.items.every((i) => i.home) && d.complete).slice(0, 30).map((d) => `${d.key}: ${d.name} (${d.meals.join(', ')})`),
-    agua: { objetivo_ml: w.goal, llevo_ml: w.drunk, que_hacer_ahora: w.advice?.text ?? null }, pesada: { toca_hoy: z.today && z.weight == null, toca_manana: z.tomorrow, siguiente: z.next, peso_de_hoy: z.weight, comentario: z.note }, lo_aprendido: learned(db, today), memoria: listNotes(db).map((n) => `${n.date}: ${n.body}`), peso_actual_kg: bodyWeightOn(db, today), avisos_salud: healthAlerts(facts),
+    agua: { objetivo_ml: w.goal, llevo_ml: w.drunk, que_hacer_ahora: w.advice?.text ?? null }, pesada: { toca_hoy: z.today && z.weight == null, toca_manana: z.tomorrow, siguiente: z.next, peso_de_hoy: z.weight, comentario: z.note }, lo_aprendido: learned(db, today), memoria: listNotes(db).map((n) => `${n.date}: ${n.body}`), conversaciones: chatMemory(db, chat, food ? 3 : 8), peso_actual_kg: bodyWeightOn(db, today), avisos_salud: healthAlerts(facts),
   };
   if (food) { for (const k of ['fuerza', 'rutina_semana', 'horario_semana', 'ultimos_dias', 'semana_cargada_nivel']) delete all[k]; all.gimnasio_hoy = g.exercises.length ? g.title : 'Hoy no hay gimnasio'; }
   return all;
@@ -61,10 +64,6 @@ export function coachData(db, today, now, { food = false } = {}) {
 // Señales de urgencia en lo que escribe: el aviso sale siempre, conteste lo que conteste la IA
 const URGENT = /dolor (en|de) (el )?pecho|me (he )?desmay|p[eé]rdida de conocimiento|no puedo respirar|me ahogo|me falta (el )?aire|opresi[oó]n (en|de) (el )?pecho/i;
 export const urgentNotice = (s) => (URGENT.test(s) ? 'Lo que cuentas puede ser urgente. Para ahora mismo y llama al 112.' : null);
-
-// Los últimos mensajes, del más antiguo al más nuevo
-export const listMessages = (db, limit = 1000) => db.prepare('SELECT * FROM messages ORDER BY id DESC LIMIT ?').all(limit).reverse().map((m) => ({ ...m, actions: JSON.parse(m.actions) }));
-export const clearMessages = (db) => db.exec('DELETE FROM messages');
 
 // ---------- Lo que se hace al momento ----------
 // Cada una devuelve lo que se le contesta a la IA (out), lo que ve el usuario (label) y cómo deshacerlo
@@ -126,8 +125,10 @@ const NOW = {
     const what = [i.sueno_h != null && `sueño ${i.sueno_h} h`, i.energia_1a5 != null && `energía ${i.energia_1a5} de 5`, i.agujetas_1a5 != null && `agujetas ${i.agujetas_1a5} de 5`, i.dolor && 'dolor o agotamiento'].filter(Boolean); if (!Object.keys(b).length) throw new AppError('No hay nada que apuntar.');
     saveLog(db, today, b); return { label: what.length ? `Cómo estás: ${what.join(', ')}` : 'Nota de hoy guardada', undo: { kind: 'registro', date: today, prev: Object.fromEntries(Object.keys(b).map((k) => [k, l[k] ?? null])) }, out: { apuntado: true, valoracion_de_la_app: feeling(db, today) } };
   },
-  anotar_actividad(db, i, { today }) { const { id } = addActivity(db, { date: today, kind: i.tipo, minutes: i.minutos, rpe: i.esfuerzo_1a10 }); return { label: `${KINDS[i.tipo]}: ${i.minutos} min${i.esfuerzo_1a10 ? `, esfuerzo ${i.esfuerzo_1a10}` : ''}`, undo: { kind: 'actividad', id }, out: { apuntado: true } }; },
+  anotar_actividad(db, i, { today, now }) { const date = i.dia === 'ayer' ? addDays(today, -1) : today, { id } = addActivity(db, { date, kind: i.tipo, minutes: i.minutos, rpe: i.esfuerzo_1a10 }); return { label: `${KINDS[i.tipo]}${i.dia === 'ayer' ? ' de ayer' : ''}: ${i.minutos} min${i.esfuerzo_1a10 ? `, esfuerzo ${i.esfuerzo_1a10}` : ''}`, undo: { kind: 'actividad', id }, out: { apuntado: true, balance: balanceText(db, date, now) } }; },
+  apuntar_pasos(db, i, { today }) { const date = i.dia === 'ayer' ? addDays(today, -1) : today, prev = getLog(db, date).steps ?? null; saveLog(db, date, { steps: i.pasos }); const s = stepsView(db, today, today, getTargets(db).steps); return { label: `Pasos${i.dia === 'ayer' ? ' de ayer' : ''}: ${kc(i.pasos)}`, undo: { kind: 'registro', date, prev: { steps: prev } }, out: { apuntado: true, media_7_dias: s.week.average, objetivo_de_media: s.goal } }; },
   recordar(db, i, { today }) { const r = addNote(db, today, { kind: i.tipo, body: i.texto }); return { label: r.old ? null : `Lo recordaré: ${i.texto}`, undo: { kind: 'nota', id: r.id }, out: 'Guardado en la memoria.' }; },
+  buscar_en_chats(db, i) { const l = searchChats(db, i.texto); return { out: l.length ? l.map(({ id, ...m }) => m) : 'No aparece en ninguna conversación.' }; },
   ver_ejercicio(db, i) { const h = history(db, i.ejercicio), m = machineOf(db, i.ejercicio); return { out: { ejercicio: h.name, movia_antes_kg: h.settings.previousMax, mejor: h.best, objetivo: h.goal, maquina: m ? [m.name, m.notes, m.look].filter(Boolean).join('. ') : null, sesiones: h.sessions.slice(-15).map((x) => ({ fecha: x.date, series: setsText(h.load, x.sets), fuerza_estimada_kg: x.e1rm })) } }; },
 };
 const UNDO = {
@@ -135,25 +136,24 @@ const UNDO = {
   despensa: (db, u) => { for (const [id, on] of u.rows) setPantry(db, id, on); }, cocina: (db, u) => { for (const id of u.made) forgetFood(db, id); for (const [id, on] of u.back) setPantry(db, id, on); }, gusto: (db, u) => (u.food ? likeFood : likeDish)(db, u.id, u.liked), registro: (db, u) => saveLog(db, u.date, u.prev),
 };
 
-// write: guarda un cambio entero (o nada). onAct: avisa a la pantalla de que algo ha cambiado
-export async function chat(db, ai, { message, today, now, onText, onAct = () => {}, place = null, write }) {
+// chat: en qué conversación; sin él, empieza una nueva. write: guarda un cambio entero (o nada). onAct:
+// avisa a la pantalla de que algo ha cambiado
+export async function chat(db, ai, { message, today, now, onText, onAct = () => {}, place = null, chat: own = null, write }) {
   const body = text(message, 'Mensaje', { max: 2000 }), plan = getPlan(db), done = [], urgent = urgentNotice(body);
-  const past = listMessages(db, 16).filter((m) => m.body); while (past.length && past[0].role !== 'user') past.shift();
+  const id = place === 'comida' ? foodChat(db) : own, past = id ? messagesOf(db, { chat: id, limit: WINDOW }).filter((m) => m.body) : []; while (past.length && past[0].role !== 'user') past.shift();
   const run = (name, i) => {
     if (!NOW[name]) throw new AppError('Esa herramienta no existe'); const { out, label, undo } = write(() => NOW[name](db, i, { today, now }));
     if (label) { done.push({ name, label, undo: undo ?? null, done: true }); onAct(done); } return typeof out === 'string' ? out : JSON.stringify(out);
   };
   const principles = principlesFor(plan, getTargets(db), bodyWeightOn(db, today)); let r;
-  try { r = await ai.chat({ principles, noLegs: Boolean(plan.profile.sin_pierna), exercises: Object.keys(EXERCISES), history: past, data: coachData(db, today, now, { food: place === 'comida' }), message: body, onText, run, quick: place === 'comida' }); } catch (e) {
+  try { r = await ai.chat({ principles, noLegs: Boolean(plan.profile.sin_pierna), exercises: Object.keys(EXERCISES), history: past, data: coachData(db, today, now, { food: place === 'comida', chat: id }), message: body, onText, run, quick: place === 'comida' }); } catch (e) {
     if (!done.length) throw e; r = { text: 'Eso ya está apuntado, pero se ha cortado mi respuesta. Pregúntame lo que quieras.', proposals: [] }; // lo hecho no se pierde ni se repite
   }
   // Marcas de estudios que no existan se quitan
   const valid = new Set(principles.map((p) => p.id)), clean = r.text.replace(/\s*\[e:([a-z_]+)\]/gi, (m, id) => (valid.has(id) ? m : ''));
   const actions = [...done, ...r.proposals.map((p) => describe(p)).filter(Boolean).map((a) => ({ ...a, date: today, done: false }))];
-  return { save() { // se guarda todo junto, cuando ya hay respuesta
-    const add = db.prepare('INSERT INTO messages (at, role, body, actions, place) VALUES (?, ?, ?, ?, ?)');
-    add.run(now.getTime(), 'user', body, '[]', place); add.run(now.getTime() + 1, 'assistant', [urgent, clean || (r.proposals.length ? 'Confírmalo y lo apunto.' : 'Apuntado.')].filter(Boolean).join('\n\n'), JSON.stringify(actions), place);
-  } };
+  // Se guarda todo junto, cuando ya hay respuesta. Devuelve en qué conversación
+  return { save: () => record(db, { chat: id, place, at: now.getTime(), ask: body, body: [urgent, clean || (r.proposals.length ? 'Confírmalo y lo apunto.' : 'Apuntado.')].filter(Boolean).join('\n\n'), actions }) };
 }
 // Lo que se entiende sin IA: mis alimentos con su cantidad, o agua. Es inmediato, gratis y va sin internet.
 // Devuelve false si no está claro del todo: entonces lo lee la IA.
@@ -165,14 +165,15 @@ export function tellLocal(db, { message, today, now }) {
     const m = menuDay(db, today, now), next = m.slots.find((s) => s.state === 'pendiente' && s.dish), over = m.left.kcal < 0;
     say = `${over ? `Llevas ${kc(-m.left.kcal)} kcal por encima. No pasa nada: lo que queda, más ligero, y mañana el plan normal.` : `Te quedan ${kc(m.left.kcal)} kcal${m.left.protein ? ` y ${m.left.protein} g de proteína` : ''}.`}${next ? ` En ${THE_MEAL[next.key]} toca ${next.dish.name.toLowerCase()}: ${next.dish.items.map(amount).join(', ')}.` : ''}`;
   }
-  const add = db.prepare("INSERT INTO messages (at, role, body, actions, place) VALUES (?, ?, ?, ?, 'comida')"); add.run(now.getTime(), 'user', body, '[]'); add.run(now.getTime() + 1, 'assistant', say, JSON.stringify([{ name: ml ? 'apuntar_agua' : 'apuntar_comida', label: r.label, undo: r.undo, done: true }]));
+  record(db, { chat: foodChat(db), place: 'comida', at: now.getTime(), ask: body, body: say, actions: [{ name: ml ? 'apuntar_agua' : 'apuntar_comida', label: r.label, undo: r.undo, done: true }] });
   return true;
 }
 // ---------- Deshacer: borra del todo, también de la conversación ----------
 // Guarda lo que queda de un mensaje. Si ya no queda nada, se va entero, con lo que escribí yo.
 function keep(db, m, actions) {
   if (actions.length) return db.prepare('UPDATE messages SET actions = ? WHERE id = ?').run(JSON.stringify(actions), m.id);
-  const ask = db.prepare("SELECT id FROM messages WHERE id < ? AND role = 'user' ORDER BY id DESC LIMIT 1").get(m.id); for (const id of [m.id, ask?.id]) if (id) db.prepare('DELETE FROM messages WHERE id = ?').run(id);
+  const ask = db.prepare("SELECT id FROM messages WHERE id < ? AND role = 'user' AND chat_id IS ? ORDER BY id DESC LIMIT 1").get(m.id, m.chat_id); for (const id of [m.id, ask?.id]) if (id) db.prepare('DELETE FROM messages WHERE id = ?').run(id);
+  dropEmpty(db);
 }
 export function undoAction(db, messageId, index) {
   const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(messageId)), actions = m ? JSON.parse(m.actions) : [], a = actions[index]; if (!a?.undo) throw new AppError('Eso ya no se puede deshacer');

@@ -75,7 +75,7 @@ export function progressView(db, today) {
   const { week } = infoOn(db, today), { weights, weeks } = weightWeeks(db, week), t = getTargets(db), measurements = db.prepare('SELECT * FROM measurements ORDER BY date DESC').all();
   const next = measurements.length ? addDays(measurements[0].date, MEASURE_EVERY) : today, monday = week >= 2 ? addDays(mondayOf(today), -7) : null;
   return {
-    week, weights, weeks, goal: t.weightGoal, minWeighins: MIN_WEIGHINS, measurements, nextMeasurement: next, measurementDue: next <= today, strength: strength(db),
+    week, weights, weeks, goal: t.weightGoal, minWeighins: MIN_WEIGHINS, measurements, nextMeasurement: next, measurementDue: next <= today, strength: strength(db), titles: Object.fromEntries(Object.entries(getPlan(db).routine).map(([k, r]) => [k, r.title])),
     calories: { target: t.kcal, stage: getStage(db), decision: decide(db, today), history: db.prepare('SELECT date, previous, kcal, reason FROM kcal_changes ORDER BY id DESC LIMIT 10').all() },
     review: { monday, firstOn: addDays(getPlan(db).start, 7), current: monday ? parseReview(db.prepare('SELECT * FROM reviews WHERE week_monday = ?').get(monday)) : null,
       past: db.prepare('SELECT * FROM reviews WHERE week_monday < ? ORDER BY week_monday DESC LIMIT 12').all(monday ?? '0').map(parseReview) },

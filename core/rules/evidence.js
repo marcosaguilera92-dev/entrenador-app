@@ -4,7 +4,7 @@ import { kc } from '../util.js';
 // En qué se basa cada regla. Norma del proyecto: nada se recomienda sin fuente comprobada.
 // level: 'solido' (metaanálisis o consenso), 'razonable' (apoyo parcial), 'costumbre' (práctica
 // de entrenadores, sin prueba directa), 'aviso' (la evidencia pide cuidado o contradice el plan).
-// Fuentes leídas en PubMed el 28 y el 29-12-2026. Al añadir una, léela antes: no se cita de memoria.
+// Fuentes leídas en PubMed el 28 y el 29-12-2026 (el Compendio, además, en su web). Al añadir una, léela antes: no se cita de memoria.
 const pm = (id, label) => ({ id, label, url: `https://pubmed.ncbi.nlm.nih.gov/${id}/` });
 
 export const SOURCES = {
@@ -58,6 +58,23 @@ export const SOURCES = {
   cioffi: pm(30583725, 'Cioffi y otros, 2018: comer menos a días o todos los días, metaanálisis'),
   block: pm(23704170, 'Block y otros, 2013: calorías calculadas a ojo en restaurantes de comida rápida'),
   harvey: pm(30801989, 'Harvey y otros, 2019: apuntar a menudo, 142 personas'),
+  reposo: pm(25275434, 'ten Haaf y Weijs, 2014: gasto en reposo de deportistas de 18 a 35 años'),
+  compendio: pm(38242596, 'Compendio de Actividades Físicas, 2024: lo que gasta cada actividad'),
+  digestion: pm(15507147, 'Westerterp, 2004: lo que cuesta digerir'),
+  pretemporada: pm(41760574, 'Futbolistas profesionales en pretemporada, 2026: gasto medido con agua marcada'),
+  eredivisie: pm(30773995, 'Brinkmans y otros, 2019: gasto medido en 41 futbolistas de la liga holandesa'),
+  premier: pm(28050927, 'Anderson y otros, 2017: gasto medido en futbolistas de la Premier League'),
+  futsal: pm(26808850, 'Wilke y otros, 2016: entrenos de fútbol sala profesional'),
+  boxeo: pm(21217532, 'Arseneau y otros, 2011: lo que exige cada ejercicio de boxeo'),
+  cadencia: pm(30654810, 'Tudor-Locke y otros, 2019: pasos por minuto y gasto'),
+  relojes: pm(30194221, "O'Driscoll y otros, 2020: lo que fallan pulseras y relojes, metaanálisis"),
+  iphone: pm(30626569, 'Amagasa y otros, 2019: cómo cuenta los pasos el iPhone'),
+  ahorro: pm(34453886, 'Careau y otros, 2021: el cuerpo compensa lo que te mueves, 1.754 personas'),
+  kilo: pm(17848938, 'Hall, 2008: cuántas calorías cuesta perder un kilo'),
+  kiloReal: pm(22257646, 'Heymsfield y otros, 2012: calorías por kilo perdido, semana a semana'),
+  bascula28: pm(21562087, 'Hall y Chow, 2011: saber lo que comes a partir del peso'),
+  sanghvi: pm(26040640, 'Sanghvi y otros, 2015: el mismo método, comprobado en 140 personas'),
+  apuntar: pm(31920966, 'Burrows y otros, 2019: casi todos apuntamos de menos, 59 estudios'),
 };
 
 export const LEVELS = { solido: 'Respaldo sólido', razonable: 'Respaldo parcial', costumbre: 'Práctica habitual, sin prueba directa', aviso: 'Ojo aquí' };
@@ -94,6 +111,13 @@ export function evidenceFor(plan, targets, bodyWeight) {
       { id: 'mantenimiento', level: 'razonable', title: 'Mantenimiento y después construir', text: 'Las 450 kcal que se suman al llegar al objetivo son una estimación gruesa: el gasto cambia al adelgazar y se corrige mirando el peso. Para construir, un superávit grande suma sobre todo grasa, así que uno pequeño tiene sentido.', src: ['hall', 'superavit'] },
       { id: 'bascula', level: 'aviso', title: 'Medir grasa y músculo con báscula', text: 'Las de impedancia fallan mucho en una persona concreta: hasta 15-20 puntos entre un extremo y otro en el porcentaje de grasa. Mira la tendencia de varios meses, no una medición suelta. La app no decide nada con ellas.', src: ['bia'] },
     ] },
+    { area: 'Lo que gastas y lo que comes', items: [
+      { id: 'gasto', level: 'razonable', title: 'Cómo se calcula lo que gastas', text: 'Se suma lo que gasta tu cuerpo en reposo, con una fórmula hecha con deportistas de 18 a 35 años; el día normal; los pasos; el deporte, y un 10 % de digestión. Es una estimación y puede fallar un 10 % o más. Sirve de referencia que a futbolistas profesionales se les han medido, de media, entre 3.170 y 3.570 kcal al día.', src: ['reposo', 'compendio', 'digestion', 'pretemporada', 'eredivisie', 'premier'] },
+      { id: 'gasto_deporte', level: 'razonable', title: 'Fútbol, boxeo, gimnasio y pasos', text: `Un entreno de fútbol cuesta entre 7 y 9,5 veces lo que gastas en reposo, según lo duro que te haya parecido; un partido, 9,5. El boxeo, entre 5,8 y 7,8. Las pesas, entre 3,5 y 5: el tope es más bajo que el del Compendio, que es 6, ${plan.profile.sin_pierna ? 'porque no llevas pierna' : 'para no pasarse'}. Andar a 100 pasos por minuto son unas 3 veces el reposo. Los relojes y las pulseras también fallan, y mucho según la actividad.`, src: ['compendio', 'futsal', 'boxeo', 'cadencia', 'relojes'] },
+      { id: 'gasto_ahorro', level: 'razonable', title: 'No todo lo que te mueves se suma', text: 'Cuando te mueves más, el cuerpo ahorra en otras cosas. En 1.754 personas, de cada 100 kcal de actividad solo 72 acababan sumando al total del día. Por eso se resta un 28 %. Es una media: cambia de una persona a otra.', src: ['ahorro'] },
+      { id: 'kilo', level: 'razonable', title: 'Cuántas calorías son un kilo', text: 'Un kilo de grasa corporal guarda unas 7.700 kcal. Pero no todo lo que se pierde es grasa: en hombres a dieta se midieron unas 6.100 por kilo, y las primeras semanas todavía menos, porque se va agua. Con pesas y proteína se pierde sobre todo grasa, así que la app usa 7.700.', src: ['kiloReal', 'kilo', 'garthe'] },
+      { id: 'balance', level: 'razonable', title: 'Corregir el gasto con tu báscula', text: 'Lo que comes y lo que cambia tu peso dicen lo que gastas de verdad. El método está comprobado frente a mediciones de laboratorio, pero pide pesarse a menudo durante más de 4 semanas; por eso la app espera y corrige poco a poco. Cuánto se fía de cada cosa es una decisión de la app, no de un estudio. Y ojo: casi todo el mundo apunta de menos. Si falta comida, parecerá que gastas menos.', src: ['bascula28', 'sanghvi', 'apuntar'] },
+    ] },
     { area: 'Agua y báscula', items: [
       { id: 'agua', level: 'razonable', title: 'Cuánta agua al día', text: 'En Europa se consideran adecuados 2,5 litros al día para un hombre, contando la que lleva la comida, que suele ser entre un cuarto y un tercio. De ahí salen los 2 litros de bebida de base, más lo que se suele sudar en cada entreno. No hay una cifra exacta para cada persona: en reposo, la sed es buena guía.', src: ['aguaDia', 'kenefick'] },
       { id: 'agua_deporte', level: 'solido', title: 'Beber antes y después de entrenar', text: `La idea es empezar bien hidratado y no perder más del 2 % de tu peso${two}. Un futbolista suda cerca de 1 litro por hora, pero cambia mucho de uno a otro: pésate antes y después un día y lo sabrás. Luego, 1,5 litros por cada kilo perdido, en 2-4 horas.`, src: ['acsmAgua', 'belval', 'sudor', 'fpf'] },
@@ -104,7 +128,7 @@ export function evidenceFor(plan, targets, bodyWeight) {
     { area: 'Recuperación', items: [
       { id: 'sensaciones', level: 'solido', title: 'Decir cómo te sientes', text: 'Preguntar al deportista por sus sensaciones refleja la carga de entrenamiento con más sensibilidad que muchas medidas objetivas, como el pulso o la sangre. Por eso la app te lo pregunta cada día.', src: ['saw'] },
       { id: 'esfuerzo', level: 'solido', title: 'Puntuar el esfuerzo de cada sesión', text: 'Multiplicar los minutos por el esfuerzo que sentiste (de 1 a 10) es una forma válida de medir la carga, y sirve igual para el gimnasio, el fútbol o el boxeo.', src: ['rpe'] },
-      { id: 'pasos', level: 'razonable', title: `${kc(plan.targets.steps)} pasos de media`, text: 'No hay un número mágico: con unos 7.000 al día ya se ve la mayor parte del beneficio para la salud. Si vas cargado, quitar cinta es lo primero con sentido.', src: ['pasos'] },
+      { id: 'pasos', level: 'razonable', title: `${kc(plan.targets.steps)} pasos de media`, text: 'No hay un número mágico: con unos 7.000 al día ya se ve la mayor parte del beneficio para la salud. Si vas cargado, quitar cinta es lo primero con sentido. El iPhone cuenta de menos cuando no lo llevas encima: un 12 % menos en un estudio.', src: ['pasos', 'iphone'] },
       { id: 'sueno', level: 'razonable', title: 'Dormir', text: 'Dormir habitualmente menos de 7 horas se asocia a más infecciones. Cada deportista necesita una cantidad distinta: guíate por cómo te levantas. Sobre la siesta todavía falta investigación.', src: ['sueno'] },
     ] },
   ];

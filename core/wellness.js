@@ -1,6 +1,6 @@
 // Sensaciones del día, actividades (fútbol, boxeo, cinta…), carga de la semana y memoria.
 import { AppError, isoDate, num, text, oneOf, round } from './util.js';
-import { addDays, mondayOf } from './rules/dates.js';
+import { addDays, daysBetween, mondayOf } from './rules/dates.js';
 import { KINDS, sessionLoad, readiness } from './rules/load.js';
 
 const FIELDS = {
@@ -37,6 +37,21 @@ export function feeling(db, date) {
 export function weekSteps(db, date, goal) {
   const monday = mondayOf(date), rows = db.prepare('SELECT steps FROM daily_log WHERE date BETWEEN ? AND ? AND steps IS NOT NULL').all(monday, addDays(monday, 6));
   return { average: rows.length ? round(rows.reduce((a, r) => a + r.steps, 0) / rows.length) : null, days: rows.length, goal };
+}
+
+// Mi media: la de los últimos 7 días terminados. El de hoy va aparte, porque aún no ha acabado
+export function stepsView(db, date, today, goal) {
+  const end = date === today ? addDays(date, -1) : date, rows = new Map(db.prepare('SELECT date, steps FROM daily_log WHERE steps IS NOT NULL AND date BETWEEN ? AND ?').all(addDays(end, -27), date).map((r) => [r.date, r.steps]));
+  const last = (n, to = end) => Array.from({ length: n }, (_, i) => addDays(to, i - n + 1)), mean = (days) => { const v = days.map((d) => rows.get(d)).filter((x) => x != null); return { average: v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null, days: v.length }; };
+  const monday = mondayOf(date), sofar = Array.from({ length: daysBetween(monday, date) }, (_, i) => rows.get(addDays(monday, i))), left = 7 - sofar.length, need = sofar.some((x) => x == null) ? null : Math.ceil((goal * 7 - sofar.reduce((a, b) => a + b, 0)) / left / 100) * 100;
+  const best = [...rows].reduce((a, r) => (!a || r[1] > a[1] ? r : a), null);
+  return { goal, day: rows.get(date) ?? null, week: mean(last(7)), before: mean(last(7, addDays(end, -7))), month: mean(last(28)), best: best ? { date: best[0], steps: best[1] } : null, need: sofar.length && need > 0 && need < goal * 2.2 ? need : null, daysLeft: left, days: last(14, date).map((d) => ({ date: d, steps: rows.get(d) ?? null })) };
+}
+export function saveSteps(db, list) { if (!Array.isArray(list) || !list.length) throw new AppError('No hay pasos que guardar'); for (const d of list) saveLog(db, d.date, { steps: num(d.steps, { ...FIELDS.steps, need: true }) }); }
+// Solo sé la media de la semana (la que enseña Salud): la reparte entre los días que no tengo
+export function saveStepsAverage(db, today, average) {
+  const avg = num(average, { ...FIELDS.steps, name: 'Media de pasos', need: true }), days = Array.from({ length: 7 }, (_, i) => addDays(today, -7 + i)), have = days.map((d) => getLog(db, d).steps ?? null), empty = days.filter((_, i) => have[i] == null); if (!empty.length) throw new AppError('Ya tienes los 7 días apuntados');
+  const each = Math.max(0, Math.round((avg * 7 - have.reduce((a, b) => a + (b ?? 0), 0)) / empty.length)); for (const d of empty) saveLog(db, d, { steps: each });
 }
 
 // ---------- Memoria del entrenador: lo que le cuento y conviene recordar ----------

@@ -1,6 +1,6 @@
-// Gimnasio: la sesión de hoy y el modo entreno, con un ejercicio cada vez y el descanso
-// en el mismo sitio donde miras el peso.
-import { app, h, icon, show, toast, attempt, act, busy, fmt, fmtInt, parseNum, longDate, plural, kg, bigKg, range, clock, stepper, choices, field, numInput, photoHead, backHead, photoButton, machineSrc } from './ui.js';
+// Gimnasio: apuntar kilos y repeticiones, un ejercicio cada vez, con el descanso en el mismo sitio donde
+// miras el peso. Lo que movías antes, las metas y la evolución están en Progreso.
+import { app, h, icon, show, toast, attempt, act, busy, fmt, fmtInt, longDate, plural, kg, bigKg, range, clock, stepper, choices, field, numInput, photoHead, backHead, photoButton, machineSrc, fold, table, goTo } from './ui.js';
 import { exercisePhoto } from './fotos.js';
 import { platesPerSide } from '../core/rules/plates.js';
 import { EXERCISES } from '../core/rules/exercises.js';
@@ -8,8 +8,8 @@ import { startRest, stopRest, addRest, pauseRest, restState, onRest, keepAwake, 
 import { shrink } from './ui.js';
 
 const c = () => app.core;
-const DAY = { lunes: 'Lunes', martes: 'Martes', miercoles: 'Miércoles', jueves: 'Jueves', viernes: 'Viernes', sabado: 'Sábado', domingo: 'Domingo' };
-const setText = (s, load) => [kg(s.weight, load), `${s.reps} rep`].filter(Boolean).join(' x ');
+export const DAY = { lunes: 'Lunes', martes: 'Martes', miercoles: 'Miércoles', jueves: 'Jueves', viernes: 'Viernes', sabado: 'Sábado', domingo: 'Domingo' };
+export const setText = (s, load) => [kg(s.weight, load), `${s.reps} rep`].filter(Boolean).join(' x ');
 let timers = [];
 export const clearTimers = () => { timers.forEach((t) => t()); timers = []; };
 const every = (ms, f) => { const t = setInterval(f, ms); timers.push(() => clearInterval(t)); f(); };
@@ -17,7 +17,6 @@ const every = (ms, f) => { const t = setInterval(f, ms); timers.push(() => clear
 export function viewGimnasio() {
   const st = app.state, w0 = c().gym(st.date).workout, g = c().gym(w0?.date ?? st.date, st.day ?? w0?.day_key);
   if (st.machine) return viewMachine();
-  if (st.edit) return viewExerciseSettings(st.edit);
   if (st.finish) return viewFinish();
   if (st.swap && g.workout) return viewSwap(st.swap, g);
   if (g.workout && !st.list) return viewWorkout(g);
@@ -27,30 +26,30 @@ export function viewGimnasio() {
 // ---------- La sesión, antes de empezar ----------
 function viewSession(g) {
   const st = app.state, first = g.exercises[0], sets = g.exercises.reduce((a, e) => a + e.sets, 0), done = g.exercises.reduce((a, e) => a + e.todaySets.length, 0);
-  const others = h('details', { class: 'plegable' }, h('summary', {}, 'Hacer otra rutina'), h('div', { class: 'lista-dias' }, g.days.map((d) => h('button', { 'aria-pressed': String(d.key === g.dayKey), onclick: () => { st.day = d.key; app.render(); scrollTo(0, 0); } }, h('strong', {}, DAY[d.key]), h('span', {}, d.title)))));
+  const others = fold('rutinas', 'Hacer otra rutina', '', () => h('div', { class: 'lista-dias' }, g.days.map((d) => h('button', { 'aria-pressed': String(d.key === g.dayKey), onclick: () => { st.day = d.key; app.render(); scrollTo(0, 0); } }, h('strong', {}, DAY[d.key]), h('span', {}, d.title)))));
   if (!first) return show(photoHead('h-descanso', [h('h1', {}, 'Hoy no hay gimnasio'), h('p', {}, `${g.dayName}. ${g.phaseName}.`)]), h('p', { class: 'texto' }, 'El descanso también cuenta. Si quieres entrenar igualmente, elige una rutina.'), others);
-  const minutes = Math.round(g.exercises.reduce((a, e) => a + e.sets * (40 + e.rest), 0) / 60);
-  const start = h('button', { class: 'principal ancho grande', onclick: () => attempt(() => { wakeAudio(); c().startWorkout({ date: c().today(), day: g.dayKey }); st.date = c().today(); st.list = false; st.ex = Math.max(0, g.exercises.findIndex((e) => e.todaySets.length < e.sets)); app.render(); scrollTo(0, 0); }) }, g.workout ? 'Seguir entrenando' : done ? 'Continuar la sesión' : 'Empezar a entrenar');
-  if (g.workout) start.onclick = null;
+  const minutes = Math.round(g.exercises.reduce((a, e) => a + e.sets * (40 + e.rest), 0) / 60), next = Math.max(0, g.exercises.findIndex((e) => e.todaySets.length < e.sets));
+  // Tocar un ejercicio empieza por ese
+  const begin = (i) => attempt(() => { if (!g.workout) { wakeAudio(); c().startWorkout({ date: c().today(), day: g.dayKey }); st.date = c().today(); } st.list = false; st.ex = i; app.render(); scrollTo(0, 0); });
   show(photoHead(exercisePhoto(first, first.target.weight), [h('h1', {}, g.title), h('p', {}, `${plural(g.exercises.length, 'ejercicio', 'ejercicios')}, ${plural(sets, 'serie', 'series')}, unos ${minutes} min`)], { small: true }),
     g.unwell ? h('p', { class: 'aviso' }, 'Has marcado dolor o agotamiento. Hoy no entrenes: consulta a un médico o fisioterapeuta.') : null,
-    g.light ? h('p', { class: 'nota' }, 'Modo suave: una serie menos y una repetición más en reserva. ', h('button', { class: 'enlace', onclick: () => act(() => c().saveLog(st.date, { light: false })) }, 'Volver al normal')) : null,
+    g.light ? h('p', { class: 'nota' }, 'Modo suave: una serie menos y deja más repeticiones sin hacer. ', h('button', { class: 'enlace', onclick: () => act(() => c().saveLog(st.date, { light: false })) }, 'Volver al normal')) : null,
     g.deload ? h('p', { class: 'nota' }, 'Semana de descarga: la mitad de series.') : null,
     st.date !== c().today() ? h('p', { class: 'nota' }, `Estás viendo el ${longDate(st.date)}. Si empiezas ahora, se apunta en hoy.`) : null,
-    start,
-    h('ol', { class: 'sesion' }, g.exercises.map((e, i) => h('li', {}, h('button', { onclick: () => { st.ex = i; st.list = false; if (g.workout) app.render(); else { st.edit = e.id; app.render(); } scrollTo(0, 0); } },
+    h('button', { class: 'principal ancho grande', onclick: () => begin(g.workout ? st.ex : next) }, g.workout ? 'Seguir entrenando' : done ? 'Continuar la sesión' : 'Empezar a entrenar'),
+    h('ol', { class: 'sesion' }, g.exercises.map((e, i) => h('li', {}, h('button', { onclick: () => begin(i) },
       h('img', { src: `fotos/${exercisePhoto(e, e.target.weight)}.avif`, alt: '', loading: 'lazy', width: 96, height: 74 }),
-      h('span', { class: 'ses-nombre' }, e.name), h('span', { class: 'ses-peso' }, e.target.weight == null && e.load !== 'sin_carga' ? 'Sin peso aún' : kg(e.target.weight, e.load) || `${e.target.reps[0]} rep`),
-      h('span', { class: 'ses-series' }, `${e.sets} x ${range(e.repsMin, e.repsMax)}, RIR ${range(e.rirMin, e.rirMax)}`), e.todaySets.length ? h('span', { class: 'ses-hecho' }, `${e.todaySets.length} de ${e.sets}`) : null)))),
-    others);
+      h('span', { class: 'ses-nombre' }, e.name), h('span', { class: 'ses-peso' }, e.target.weight == null ? '' : kg(e.target.weight, e.load)),
+      h('span', { class: 'ses-series' }, `${e.sets} x ${range(e.repsMin, e.repsMax)}`), e.todaySets.length ? h('span', { class: 'ses-hecho' }, `${e.todaySets.length} de ${e.sets}`) : null)))),
+    h('div', { class: 'dobleces' }, others), h('button', { class: 'ancho con-flecha', onclick: () => goTo('#progreso', { prog: 'fuerza' }) }, 'Mis pesos de antes y mis metas', icon('delante')));
 }
 
 // ---------- Modo entreno ----------
 function viewWorkout(g) {
   const st = app.state, w = g.workout, list = g.exercises; keepAwake(true);
-  st.ex = Math.min(st.ex, list.length - 1); const ex = list[st.ex], n = ex.todaySets.length, last = ex.todaySets.at(-1), noLoad = ex.load === 'sin_carga', signed = ex.load === 'corporal';
-  const d = st.drafts[`${w.id}-${ex.id}`] ??= { weight: last?.weight ?? ex.target.weight, reps: last ? null : ex.target.reps[0] };
-  if (d.reps == null) d.reps = ex.target.reps[Math.min(n, ex.target.reps.length - 1)];
+  st.ex = Math.min(st.ex, list.length - 1); const ex = list[st.ex], n = ex.todaySets.length, last = ex.todaySets.at(-1), noLoad = ex.load === 'sin_carga', signed = ex.load === 'corporal', askRir = c().settings().askRir;
+  const repsNow = ex.target.reps[Math.min(n, ex.target.reps.length - 1)], d = st.drafts[`${w.id}-${ex.id}`] ??= { weight: last?.weight ?? ex.target.weight, reps: last ? null : ex.target.reps[0] };
+  if (d.reps == null) d.reps = repsNow;
   const jump = (i) => { st.ex = i; app.render(); scrollTo(0, 0); };
 
   const time = h('span', { class: 'reloj' }); every(1000, () => { time.textContent = clock(((w.paused_at ?? Date.now()) - w.started_at - w.paused_ms) / 1000); });
@@ -60,17 +59,15 @@ function viewWorkout(g) {
   const nav = h('nav', { class: 'orden', 'aria-label': 'Ejercicios' }, list.map((e, i) => h('button', { 'aria-current': i === st.ex ? 'true' : null, 'aria-label': `${e.name}, ${e.todaySets.length} de ${e.sets} series`, onclick: () => jump(i) }, Array.from({ length: Math.max(e.sets, e.todaySets.length) }, (_, k) => h('i', { class: k < e.todaySets.length ? 'si' : '' })))));
 
   // Foto con el marcador. En el descanso, la cuenta atrás ocupa el sitio del peso
-  const img = h('img', { alt: '', width: 1040, height: 800 }), score = h('div', { class: 'marcador' }), stage = h('div', { class: 'escena' }, img, score);
-  const plates = h('p', { class: 'discos' });
-  let own = false;
+  const img = h('img', { alt: '', width: 1040, height: 800 }), score = h('div', { class: 'marcador' }), stage = h('div', { class: 'escena' }, img, score), plates = h('p', { class: 'discos' });
   const paint = () => {
-    const pic = exercisePhoto(ex, d.weight); img.src = own ? machineSrc(ex.machine.id) : `fotos/${pic}.avif`; img.className = own ? 'propia' : /^(cuerda|neutro|mango|asiento)-/.test(pic) ? 'torre' : '';
+    const pic = exercisePhoto(ex, d.weight), own = st.own === ex.id && ex.machine?.has_photo; img.src = own ? machineSrc(ex.machine.id) : `fotos/${pic}.avif`; img.className = own ? 'propia' : /^(cuerda|neutro|mango|asiento)-/.test(pic) ? 'torre' : '';
     if ((ex.machine?.model ?? ex.visual) === 'barra' && d.weight != null && !Number.isNaN(d.weight)) { const p = platesPerSide(d.weight, ex.settings.barWeight); plates.textContent = p.belowBar ? `Menos que la barra (${fmt(ex.settings.barWeight)} kg)` : p.side.length ? `Cada lado: ${p.side.map(fmt).join(' + ')}${p.missing ? `. Faltan ${fmt(p.missing)} kg que no se pueden montar` : ''}` : 'Solo la barra'; } else plates.textContent = '';
     score.className = `marcador${restState() ? ' descansando' : ''}`;
     if (restState()) return paintRest();
-    // El número grande es lo que vas a mover ahora (igual que la foto); si lo cambias, abajo queda el objetivo
-    const w1 = d.weight == null || Number.isNaN(d.weight) ? ex.target.weight : d.weight, [num, unit] = noLoad ? [String(ex.target.reps[Math.min(n, ex.target.reps.length - 1)]), 'repeticiones'] : bigKg(w1, ex.load);
-    score.replaceChildren(h('b', { class: num.length > 4 ? 'largo' : '' }, num), h('span', {}, unit), h('p', {}, n >= ex.sets ? 'Todas las series hechas' : `Serie ${n + 1} de ${ex.sets}`, h('br'), noLoad ? '' : `${ex.target.reps[Math.min(n, ex.target.reps.length - 1)]} rep, `, `RIR ${range(ex.rirMin, ex.rirMax)}`, !noLoad && ex.target.weight != null && w1 !== ex.target.weight ? [h('br'), h('span', { class: 'objetivo-hoy' }, `Objetivo: ${kg(ex.target.weight, ex.load)}`)] : null));
+    // El número grande es lo que vas a mover ahora, igual que la foto. Sin peso todavía, la serie
+    const none = !noLoad && (d.weight == null || Number.isNaN(d.weight)), [num, unit] = none ? [String(Math.min(n + 1, ex.sets)), `serie de ${ex.sets}`] : noLoad ? [String(repsNow), 'repeticiones'] : bigKg(d.weight, ex.load);
+    score.replaceChildren(h('b', { class: num.length > 4 ? 'largo' : '' }, num), h('span', {}, unit), h('p', {}, n >= ex.sets ? 'Todas las series hechas' : none ? `De ${range(ex.repsMin, ex.repsMax)} repeticiones` : [`Serie ${n + 1} de ${ex.sets}`, h('br'), `${range(ex.repsMin, ex.repsMax)} repeticiones`]));
   };
   const paintRest = () => {
     const r = restState(); if (!r) return; const over = r.left <= 0;
@@ -82,41 +79,28 @@ function viewWorkout(g) {
   const paintBar = () => { const r = restState(); restBar.hidden = !r; if (r) restBar.replaceChildren(h('button', { onclick: () => addRest(-15) }, '−15 s'), h('button', { 'aria-label': r.paused != null ? 'Seguir el descanso' : 'Pausar el descanso', onclick: pauseRest }, icon(r.paused != null ? 'seguir' : 'pausa')), h('button', { onclick: () => addRest(15) }, '+15 s'), h('button', { class: 'listo', onclick: stopRest }, 'Siguiente serie')); };
   timers.push(onRest(() => { paint(); paintBar(); })); every(200, () => { if (restState()) paintRest(); }); paint(); paintBar();
 
-  // Si no sabemos con qué peso empezar, se pregunta aquí mismo
-  const ask = ex.target.kind === 'falta_dato' && !n && d.weight == null;
-  let rir = null;
+  let rir = null; const known = !noLoad && ex.target.weight != null;
   const save = h('button', { class: 'principal ancho grande', onclick: () => attempt(() => {
     if (!noLoad && (d.weight == null || Number.isNaN(d.weight))) return toast('Pon los kilos', true);
     if (!d.reps || Number.isNaN(d.reps)) return toast('Pon las repeticiones', true);
-    if (rir == null) return toast('Marca cuántas repeticiones te quedaban (RIR)', true);
     const r = c().addSet({ date: w.date, exercise_id: ex.id, weight: d.weight, reps: d.reps, rir }), left = ex.sets - n - 1, next = list.find((e, i) => i !== st.ex && e.todaySets.length < e.sets);
     d.reps = null; const following = left > 0 ? `Después: ${setText({ weight: d.weight, reps: ex.target.reps[Math.min(n + 1, ex.target.reps.length - 1)] }, ex.load)}` : next ? `Después: ${next.name}` : 'Era la última serie';
     if (left > 0 || next) startRest(ex.rest, following); else { stopRest(); wakeAudio(); }
     if (left <= 0 && next) { st.ex = list.indexOf(next); }
     app.render(); scrollTo(0, 0);
-    toast(r.goalDone ? `Objetivo conseguido en ${ex.name.toLowerCase()}` : r.record ? 'Récord: tu mejor serie hasta hoy' : 'Serie guardada');
+    toast(r.goalDone ? `Meta conseguida en ${ex.name.toLowerCase()}` : r.record ? 'Récord: tu mejor serie hasta hoy' : 'Serie guardada', false, () => act(() => c().removeSet(r.id), 'Serie borrada'));
   }) }, n >= ex.sets ? 'Guardar serie extra' : 'Guardar serie');
 
-  show(bar, h('div', { class: 'cab-ejercicio' }, h('h1', {}, ex.name), nav), stage,
-    ex.machine?.has_photo ? h('button', { class: 'ver-propia', onclick: (e) => { own = !own; e.currentTarget.textContent = own ? 'Ver la recreación' : 'Ver mi máquina'; paint(); } }, 'Ver mi máquina') : null,
-    restBar, ex.machine?.notes ? h('p', { class: 'mis-ajustes' }, ex.machine.notes) : ex.note ? h('p', { class: 'mis-ajustes' }, ex.note) : null, plates,
-    ask ? askWeights(ex) : [
-      h('div', { class: noLoad ? '' : 'par' }, noLoad ? null : stepper(ex.load === 'mancuernas' ? 'Kilos de cada una' : signed ? 'Lastre (− es ayuda)' : 'Kilos', d.weight, ex.settings.increment, signed ? -100 : 0, (v) => { d.weight = v; paint(); }, { signed }), stepper('Repeticiones', d.reps, 1, 0, (v) => { d.reps = v; })),
-      h('p', { class: 'rotulo' }, 'Repeticiones que te quedaban (RIR)'), choices([0, 1, 2, 3, 4, 5].map((v) => [v, v === 5 ? '5+' : String(v)]), null, (v) => { rir = v; }, { label: 'RIR', cls: `rir min${ex.rirMin} max${ex.rirMax}` }), save],
-    ex.todaySets.length ? h('section', {}, h('h2', {}, 'Hoy'), h('ol', { class: 'series' }, ex.todaySets.map((s, i) => h('li', {}, h('span', { class: 'n' }, i + 1), h('span', {}, setText(s, ex.load)), h('span', { class: 'apagado' }, `RIR ${s.rir}`), h('button', { class: 'quitar', 'aria-label': `Borrar serie ${i + 1}`, onclick: () => { if (confirm('¿Borrar esta serie?')) act(() => c().removeSet(s.id)); } }, icon('quitar')))))) : null,
-    ex.last ? h('section', {}, h('h2', {}, 'La última vez'), h('p', { class: 'apagado' }, longDate(ex.last.date)), h('ol', { class: 'series' }, ex.last.sets.map((s, i) => h('li', {}, h('span', { class: 'n' }, i + 1), h('span', {}, setText(s, ex.load)), h('span', { class: 'apagado' }, `RIR ${s.rir ?? '?'}`))))) : null,
-    ex.goal ? h('section', {}, h('h2', {}, 'Tu objetivo'), goalBar(ex.goal, ex.load)) : null,
-    h('section', {}, h('h2', {}, 'Por qué este peso'), h('p', {}, ex.target.reason), h('p', {}, h('a', { href: '#evidencia/progresion' }, 'En qué se basa'))),
-    machineBlock(ex), h('button', { class: 'ancho', onclick: () => { st.swap = ex.id; app.render(); scrollTo(0, 0); } }, 'Cambiarlo por otro, solo hoy'), h('button', { class: 'ancho', onclick: () => { st.edit = ex.id; app.render(); scrollTo(0, 0); } }, 'Ajustes de este ejercicio'));
+  show(bar, h('div', { class: 'cab-ejercicio' }, h('h1', {}, ex.name), nav), stage, restBar,
+    ex.machine?.notes ? h('p', { class: 'mis-ajustes' }, ex.machine.notes) : ex.note ? h('p', { class: 'mis-ajustes' }, ex.note) : null, plates,
+    known && n < ex.sets ? h('p', { class: 'toca' }, h('b', {}, `Hoy te toca ${kg(ex.target.weight, ex.load)} x ${repsNow}`), h('span', {}, ex.target.reason)) : null,
+    h('div', { class: noLoad ? '' : 'par' }, noLoad ? null : stepper(ex.load === 'mancuernas' ? 'Kilos de cada una' : signed ? 'Lastre (− es ayuda)' : 'Kilos', d.weight, ex.settings.increment, signed ? -100 : 0, (v) => { d.weight = v; paint(); }, { signed }), stepper('Repeticiones', d.reps, 1, 0, (v) => { d.reps = v; })),
+    askRir ? [h('p', { class: 'rotulo' }, '¿Cuántas más podías hacer? (RIR, opcional)'), choices([0, 1, 2, 3, 4, 5].map((v) => [v, v === 5 ? '5+' : String(v)]), null, (v) => { rir = v; }, { label: 'RIR', cls: `rir min${ex.rirMin} max${ex.rirMax}` })] : null, save,
+    n ? table(['Serie', noLoad ? null : signed ? 'Lastre' : 'Kilos', 'Rep', ''].filter((x) => x != null), ex.todaySets.map((s, i) => [String(i + 1), noLoad ? null : fmt(s.weight), String(s.reps), h('button', { class: 'quitar', 'aria-label': `Borrar serie ${i + 1}`, onclick: () => act(() => c().removeSet(s.id), 'Serie borrada') }, icon('quitar'))].filter((x) => x != null))) : null,
+    h('div', { class: 'dobleces' }, fold('mas-gym', 'Descanso, cambiar ejercicio y mi máquina', '', () => [restForm(ex), h('button', { class: 'ancho', onclick: () => { st.swap = ex.id; app.render(); scrollTo(0, 0); } }, 'Cambiarlo por otro, solo hoy'), h('button', { class: 'ancho', onclick: () => goTo('#progreso', { prog: 'fuerza', exercise: ex.id }) }, 'Ver mi evolución en este ejercicio'), ex.machine?.has_photo ? h('button', { class: 'ancho', onclick: () => { st.own = st.own === ex.id ? null : ex.id; app.render(); scrollTo(0, 0); } }, st.own === ex.id ? 'Ver la recreación arriba' : 'Ver mi máquina arriba') : null, machineBlock(ex)])));
 }
+function restForm(ex) { const v = { rest_s: ex.rest }; return h('form', { class: 'fila-guardar descanso-de', onsubmit: (e) => { e.preventDefault(); act(() => c().saveExercise(ex.id, v), 'Guardado'); } }, stepper('Segundos de descanso', ex.rest, 15, 15, (x) => { v.rest_s = x; }), h('button', { type: 'submit' }, 'Guardar')); }
 export const goalBar = (g, load) => h('div', { class: 'objetivo' }, h('p', {}, h('strong', {}, `${kg(g.weight, load)} x ${g.reps}`), g.achieved ? `, conseguido el ${longDate(g.achieved)}` : g.due ? `, para el ${longDate(g.due)}` : ''), h('progress', { max: 100, value: g.percent, 'aria-label': `${g.percent} %` }), h('p', { class: 'apagado peq' }, g.achieved ? 'Pon uno nuevo cuando quieras.' : `Vas por el ${g.percent} %, según tu fuerza estimada.`));
-
-function askWeights(ex) {
-  const v = {}, body = ex.load === 'corporal';
-  return h('form', { class: 'ficha', onsubmit: (e) => { e.preventDefault(); if ([v.previous_max, v.current_max].every((x) => x == null)) return toast('Pon al menos uno de los dos', true); act(() => c().saveExercise(ex.id, v)); } },
-    h('h2', {}, body ? '¿Con cuánto lastre lo hacías?' : '¿Cuánto movías aquí?'), h('p', { class: 'apagado' }, 'Con lo de antes, empiezas al 60 %. Si ya sabes lo que mueves ahora, ponlo y empezamos desde ahí.', body ? ' 0 es sin lastre; en negativo, ayuda.' : ''),
-    h('div', { class: 'par' }, field('antes', 'Antes del parón', numInput('antes', null, (x) => { v.previous_max = x; }, body ? { inputmode: 'text' } : {}), 'kg'), field('ahora', 'Ahora', numInput('ahora', null, (x) => { v.current_max = x; }, body ? { inputmode: 'text' } : {}), 'kg')), h('button', { class: 'principal ancho', type: 'submit' }, 'Calcular mi peso'));
-}
 
 // ---------- Cambiar un ejercicio solo hoy ----------
 function viewSwap(id, g) {
@@ -136,33 +120,18 @@ export function effortPicker(value, onPick) {
 function viewFinish() {
   const st = app.state, f = st.finish;
   if (f.result) {
-    const r = f.result, stat = (n, t) => h('div', {}, h('b', {}, n), h('span', {}, t));
-    return show(photoHead('h-pin', [h('h1', {}, r.empty ? 'Sesión cerrada' : 'Hecho')]), r.empty ? h('p', { class: 'texto' }, 'No apuntaste ninguna serie, así que no se guarda.') : [h('div', { class: 'resumen-sesion' }, stat(r.minutes, r.minutes === 1 ? 'minuto' : 'minutos'), stat(r.sets, r.sets === 1 ? 'serie' : 'series'), stat(fmtInt(r.kilos), 'kilos en total')), r.records.length ? h('section', {}, h('h2', {}, r.records.length === 1 ? 'Un récord' : `${r.records.length} récords`), h('p', {}, r.records.join(', '))) : null],
+    const r = f.result, burnt = r.empty ? 0 : Math.round(c().activityKcal(f.date, { kind: 'gimnasio', minutes: r.minutes, rpe: f.rpe }) / 10) * 10, stat = (n, t) => h('div', {}, h('b', {}, n), h('span', {}, t));
+    return show(photoHead('h-pin', [h('h1', {}, r.empty ? 'Sesión cerrada' : 'Hecho')]), r.empty ? h('p', { class: 'texto' }, 'No apuntaste ninguna serie, así que no se guarda.') : [h('div', { class: 'resumen-sesion' }, stat(r.minutes, r.minutes === 1 ? 'minuto' : 'minutos'), stat(r.sets, r.sets === 1 ? 'serie' : 'series'), stat(fmtInt(r.kilos), 'kilos en total')), burnt >= 10 ? h('p', { class: 'gasto-vivo' }, 'Unas ', h('b', {}, fmtInt(burnt)), ' kcal gastadas. ', h('a', { href: '#evidencia/gasto_deporte' }, 'De dónde sale')) : null, r.records.length ? h('section', {}, h('h2', {}, r.records.length === 1 ? 'Un récord' : `${r.records.length} récords`), h('p', {}, r.records.join(', '))) : null],
       h('button', { class: 'principal ancho grande', onclick: () => { st.finish = null; st.list = false; location.hash = '#hoy'; } }, 'Volver a Hoy'));
   }
   const ta = h('textarea', { rows: 3, id: 'nota-sesion', maxlength: 300, placeholder: 'El hombro bien, el último remo costó…', oninput: (e) => { f.note = e.target.value; } });
-  show(backHead('Terminar', () => { st.finish = null; app.render(); }), h('h2', {}, '¿Cómo de dura ha sido?'), effortPicker(f.rpe, (v) => { f.rpe = v; }), h('p', { class: 'apagado peq' }, 'Con esto y los minutos se calcula tu carga de la semana.'),
+  show(backHead('Terminar', () => { st.finish = null; app.render(); }), h('h2', {}, '¿Cómo de dura ha sido?'), effortPicker(f.rpe, (v) => { f.rpe = v; }), h('p', { class: 'apagado peq' }, 'Con esto y los minutos se calcula tu carga de la semana y lo que has gastado.'),
     field('nota-sesion', '¿Algo que quieras recordar?', ta),
-    h('button', { class: 'principal ancho grande', onclick: () => attempt(() => { if (!f.rpe) return toast('Marca el esfuerzo del 1 al 10', true); f.result = c().finishWorkout({ rpe: f.rpe, note: f.note }); stopRest(); keepAwake(false); app.render(); scrollTo(0, 0); }) }, 'Guardar la sesión'));
-}
-
-// ---------- Ajustes de un ejercicio ----------
-function viewExerciseSettings(id) {
-  const st = app.state, ex = EXERCISES[id], s = c().exerciseSettings(id), hist = c().history(id), v = {}, goal = { weight: hist.goal?.weight ?? s.previousMax, reps: hist.goal?.reps ?? s.previousReps ?? 8, due: hist.goal?.due ?? null }, body = ex.load === 'corporal', noLoad = ex.load === 'sin_carga', sign = body ? { inputmode: 'text' } : {};
-  const n = (key, label, value, unit, extra) => field(`s-${key}`, label, numInput(`s-${key}`, value, (x) => { v[key] = x; }, extra), unit);
-  const g = c().gym(st.date, c().catalog().find((x) => x.id === id)?.day).exercises.find((x) => x.id === id);
-  show(backHead(ex.name, () => { st.edit = null; app.render(); }),
-    h('form', { class: 'ficha', onsubmit: (e) => { e.preventDefault(); if (Object.values(v).some(Number.isNaN)) return toast('Revisa los números', true); act(() => c().saveExercise(id, v), 'Guardado'); } },
-      noLoad ? null : [h('h2', {}, 'Tus pesos'), h('div', { class: 'par' }, n('previous_max', 'Antes del parón', s.previousMax, 'kg', sign), n('previous_reps', 'Con cuántas rep', s.previousReps, 'rep')), h('div', { class: 'par' }, n('current_max', 'Ahora', s.currentMax, 'kg', sign), n('increment', 'Salto mínimo', s.increment, 'kg')), h('p', { class: 'apagado peq' }, 'Solo cuentan hasta tu primera sesión: desde ahí manda lo que hagas.')],
-      ex.visual === 'barra' ? n('bar_weight', 'Lo que pesa la barra', s.barWeight, 'kg') : null, n('rest_s', 'Descanso entre series', s.rest ?? g?.rest, 'segundos'), h('button', { class: 'ancho', type: 'submit' }, 'Guardar')),
-    noLoad ? null : h('form', { class: 'ficha', onsubmit: (e) => { e.preventDefault(); act(() => c().saveGoal(id, goal), 'Objetivo guardado'); } }, h('h2', {}, 'Objetivo'), hist.goal ? goalBar(hist.goal, ex.load) : null,
-      h('div', { class: 'par' }, field('o-kg', body ? 'Lastre' : 'Kilos', numInput('o-kg', goal.weight, (x) => { goal.weight = x; }, sign), 'kg'), field('o-rep', 'Repeticiones', numInput('o-rep', goal.reps, (x) => { goal.reps = x; }), 'rep')), field('o-dia', 'Para cuándo (opcional)', h('input', { type: 'date', id: 'o-dia', value: goal.due ?? '', oninput: (e) => { goal.due = e.target.value || null; } })),
-      h('button', { class: 'ancho', type: 'submit' }, hist.goal ? 'Cambiar objetivo' : 'Poner objetivo'), hist.goal ? h('button', { class: 'borrar ancho', type: 'button', onclick: () => act(() => c().removeGoal(id), 'Objetivo quitado') }, 'Quitar objetivo') : null),
-    g ? machineBlock(g) : null);
+    h('button', { class: 'principal ancho grande', onclick: () => attempt(() => { if (!f.rpe) return toast('Marca el esfuerzo del 1 al 10', true); f.date = c().gym(st.date).workout.date; f.result = c().finishWorkout({ rpe: f.rpe, note: f.note }); stopRest(); keepAwake(false); app.render(); scrollTo(0, 0); }) }, 'Guardar la sesión'));
 }
 
 // ---------- Tu máquina ----------
-function machineBlock(ex) {
+export function machineBlock(ex) {
   const st = app.state, m = ex.machine;
   const cam = (text, cls) => photoButton([icon('camara'), text], { class: cls }, 'Mirando la foto…', async (file) => {
     const thumb = await shrink(file, 900, 0.82); let r = { name: null, maker: null, leg: false, exercises: [], look: null, model: null, stack_min: null, stack_step: null, stack_max: null }, error = null;
@@ -177,7 +146,7 @@ function machineBlock(ex) {
     h('div', { class: 'par' }, cam('Cambiarla', 'con-icono'), h('button', { onclick: () => { if (confirm(`¿Separar esta máquina de ${ex.name}? Tus series no se borran.`)) act(() => c().unlinkMachine(ex.id), 'Separada'); } }, 'Separarla')));
 }
 const MODEL_NAMES = [['asiento', 'Máquina con asiento'], ['cuerda', 'Polea con cuerda'], ['mango', 'Polea con un agarre'], ['neutro', 'Polea con barra'], ['barra', 'Barra'], ['mancuerna', 'Mancuernas'], ['dominadas', 'Barra de dominadas'], ['fondos', 'Paralelas'], ['rueda', 'Rueda']];
-function viewMachine() {
+export function viewMachine() {
   const st = app.state, m = st.machine, { r, form: f, ex } = m, cat = c().catalog(), name = (id) => EXERCISES[id].name, close = () => { st.machine = null; app.render(); scrollTo(0, 0); };
   const head = [backHead(r.leg ? 'Máquina de pierna' : 'Tu máquina', close), h('img', { class: 'foto', src: `data:image/jpeg;base64,${m.thumb.data}`, alt: 'La foto que has hecho' })];
   if (r.leg) return show(head, h('p', { class: 'texto' }, r.name ? `Parece ${r.name.toLowerCase()}. ` : '', 'Tu plan no lleva pierna, así que no la uno a ningún ejercicio.'), h('button', { class: 'ancho', onclick: close }, 'Volver al ejercicio'));

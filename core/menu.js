@@ -8,7 +8,7 @@ import { getPlan, getTargets, planFor } from './context.js';
 import { listFoods, getFood, addEntries, foodSummary } from './food.js';
 import { listNotes } from './wellness.js';
 
-const KEYS = Object.keys(MEALS);
+const KEYS = Object.keys(MEALS), LIST = new Intl.ListFormat('es', { type: 'conjunction' });
 const mealKey = (m) => { if (!Object.hasOwn(MEALS, m ?? '')) throw new AppError('Elige para qué comida'); return m; };
 const median = (l) => [...l].sort((a, b) => a - b)[Math.floor(l.length / 2)];
 const worksOn = (db, date) => (getPlan(db).schedule[DAY_KEYS[weekday(date)]] ?? []).some((i) => i.type === 'trabajo');
@@ -54,7 +54,7 @@ export function habits(db, date, foods = listFoods(db)) {
   }
   return Object.entries(out).flatMap(([meal, m]) => [...m.seen].filter(([, h]) => h.n >= 3 && h.n / m.days >= 0.4).map(([sig, h]) => {
     const items = sig.split('+').map((id) => { const food = by.get(Number(id)); return { food_id: food.id, food, name: food.name, unit: food.unit, home: food.pantry || food.outside, grams: median(h.grams[id]), unit_g: null }; });
-    return { id: null, key: `h${meal}:${sig}`, name: items.map((i, n) => (n ? i.name.toLowerCase() : i.name)).join(' y '), minutes: null, steps: [], extras: [], meals: [meal], liked: 0, habit: h.n / m.days, times: h.n, work, fixed: true, items, complete: true };
+    return { id: null, key: `h${meal}:${sig}`, name: LIST.format(items.map((i, n) => (n ? i.name.toLowerCase() : i.name))), minutes: null, steps: [], extras: [], meals: [meal], liked: 0, habit: h.n / m.days, times: h.n, work, fixed: true, items, complete: true };
   }));
 }
 
@@ -83,7 +83,7 @@ function slotsOf(db, date, now) {
     .sort((a, b) => clockMins(a.time) - clockMins(b.time));
 }
 const pickFor = (db, date, meal, pick) => db.prepare('INSERT INTO menu (date, meal, pick) VALUES (?, ?, ?) ON CONFLICT(date, meal) DO UPDATE SET pick = excluded.pick').run(date, meal, pick);
-const publicDish = (d, fit) => d && { key: d.key, id: d.id?.startsWith('r') ? Number(d.id.slice(1)) : null, name: d.name, minutes: d.minutes, steps: d.steps, extras: d.extras, liked: d.liked, habit: d.habit ? { times: d.times, work: d.work } : null, total: fit.total, fits: fit.fits, items: d.items.map((i, n) => ({ food_id: i.food_id, name: i.name, unit: i.unit, grams: fit.grams[n], unit_g: i.unit_g ?? null, estimated: Boolean(i.food.estimated) })) };
+const publicDish = (d, fit) => d && { key: d.key, id: d.id?.startsWith('r') ? Number(d.id.slice(1)) : null, name: d.name, minutes: d.minutes, steps: d.steps, extras: d.extras, liked: d.liked, habit: d.habit ? { times: d.times, work: d.work } : null, total: fit.total, fits: fit.fits, items: d.items.map((i, n) => ({ food_id: i.food_id, name: i.name, unit: i.unit, grams: fit.grams[n], unit_g: i.unit_g ?? null, kcal: Math.round((i.food.kcal * fit.grams[n]) / 100), estimated: Boolean(i.food.estimated) })) };
 
 // El menú de un día, ya ajustado a lo que he comido. Guarda los platos elegidos para que no bailen.
 export function menuDay(db, date, now) {
@@ -143,7 +143,7 @@ export async function cook(db, ai, b, now) {
   const recipes = ideas.map((r) => {
     const items = r.items.map((i) => ({ ...i, food: pantry.find((f) => f.id === i.food_id) })).filter((i) => i.food && i.grams > 0); if (!items.length) return null;
     const fit = fitDish({ items }, { kcal, protein });
-    return { name: r.name, minutes: r.minutes, steps: r.steps, extras: r.extras, meals: [b.meal], items: items.map((i, n) => ({ food_id: i.food_id, name: i.food.name, unit: i.food.unit, grams: fit.grams[n], unit_g: i.unit_g, estimated: Boolean(i.food.estimated) })), total: fit.total, fits: fit.fits };
+    return { name: r.name, minutes: r.minutes, steps: r.steps, extras: r.extras, meals: [b.meal], items: items.map((i, n) => ({ food_id: i.food_id, name: i.food.name, unit: i.food.unit, grams: fit.grams[n], unit_g: i.unit_g, kcal: Math.round((i.food.kcal * fit.grams[n]) / 100), estimated: Boolean(i.food.estimated) })), total: fit.total, fits: fit.fits };
   }).filter(Boolean).sort((x, y) => y.fits - x.fits);
   if (!recipes.length) throw new AppError('Con lo que tienes en casa no ha salido ningún plato. Añade más alimentos o pide otra cosa.', 422);
   return { target: { kcal, protein }, recipes };

@@ -46,7 +46,8 @@ export function goalOf(db, id, date, top = undefined) {
   const g = db.prepare('SELECT * FROM goals WHERE exercise_id = ?').get(id);
   if (!g) return null;
   const load = EXERCISES[id].load, bw = bodyWeightOn(db, date), to = e1rm(load, { weight: g.weight, reps: g.reps, rir: 0 }, bw), now = (top === undefined ? best(db, id) : top)?.e1rm ?? null;
-  const from = g.start_e1rm ?? now ?? 0, pct = now == null || to == null ? 0 : to <= from ? 100 : Math.max(0, Math.min(100, Math.round(((now - from) / (to - from)) * 100)));
+  // La meta puede ser de antes de la primera sesión (los pesos de antes del parón): entonces se mide desde ella
+  const s0 = g.start_e1rm == null && db.prepare('SELECT date, weight, reps, rir FROM sets WHERE exercise_id = ? ORDER BY date, id LIMIT 1').get(id), from = g.start_e1rm ?? (s0 && e1rm(load, s0, load === 'corporal' ? bodyWeightOn(db, s0.date) : null)) ?? now ?? 0, pct = now == null || to == null ? 0 : to <= from ? 100 : Math.max(0, Math.min(100, Math.round(((now - from) / (to - from)) * 100)));
   return { weight: g.weight, reps: g.reps, due: g.due, achieved: g.achieved, percent: g.achieved ? 100 : Math.min(99, pct) };
 }
 export function saveGoal(db, id, b, today) {
@@ -75,7 +76,7 @@ export function gymView(db, date, override) {
 
 export function addSet(db, b, at) {
   const date = isoDate(b.date), ex = known(b.exercise_id);
-  const reps = num(b.reps, { min: 0, max: 100, int: true, name: 'Repeticiones', need: true }), rir = num(b.rir, { min: 0, max: 10, int: true, name: 'RIR', need: true });
+  const reps = num(b.reps, { min: 0, max: 100, int: true, name: 'Repeticiones', need: true }), rir = num(b.rir, { min: 0, max: 10, int: true, name: 'RIR' });
   const weight = ex.load === 'sin_carga' ? null : num(b.weight, { min: ex.load === 'corporal' ? -100 : 0, max: 500, name: 'Peso', need: true });
   const before = best(db, b.exercise_id), bw = bodyWeightOn(db, date), now = e1rm(ex.load, { weight, reps, rir }, bw);
   const { lastInsertRowid: id } = db.prepare('INSERT INTO sets (date, exercise_id, weight, reps, rir, at) VALUES (?, ?, ?, ?, ?, ?)').run(date, b.exercise_id, weight, reps, rir, at);
@@ -98,7 +99,7 @@ export function history(db, id) {
 export function strength(db) {
   return catalog(db).map(({ id, name, day }) => {
     const h = history(db, id), first = h.sessions[0], last = h.sessions.at(-1);
-    return { id, name, day, load: h.load, sessions: h.sessions.length, first: first ? { date: first.date, e1rm: first.e1rm, reps: first.reps } : null, last: last ? { date: last.date, top: last.top, e1rm: last.e1rm, reps: last.reps } : null, goal: h.goal, previousMax: h.settings.previousMax,
+    return { id, name, day, load: h.load, currentMax: h.settings.currentMax, sessions: h.sessions.length, first: first ? { date: first.date, e1rm: first.e1rm, reps: first.reps } : null, last: last ? { date: last.date, top: last.top, e1rm: last.e1rm, reps: last.reps } : null, goal: h.goal, previousMax: h.settings.previousMax,
       line: h.sessions.slice(-12).map((s) => s.e1rm ?? s.reps) };
   });
 }

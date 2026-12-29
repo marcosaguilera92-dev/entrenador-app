@@ -1,10 +1,9 @@
 // Comida: hablar de lo que he comido, el menú del día, la cocina con lo que hay en casa y mis alimentos.
-import { app, h, icon, show, toast, attempt, act, busy, shrink, photoButton, fmt, fmtInt, parseNum, plural, longDate, addDays, stepper, choices, field, photoHead, backHead } from './ui.js';
+import { app, h, icon, show, toast, attempt, act, busy, shrink, photoButton, fmt, fmtInt, parseNum, plural, longDate, addDays, stepper, choices, field, photoHead, backHead, fold, table, goTo } from './ui.js';
 import { portion, total, checkFood, MEALS, THE_MEAL } from '../core/rules/nutrition.js';
 import { today as dayOf } from '../core/rules/dates.js';
 import { amount } from '../core/rules/menu.js';
 import { bubble, liveBubbles, talking, send, composer } from './charla.js';
-import { waterBlock, viewWater } from './agua.js';
 
 const c = () => app.core;
 const go = (food) => { app.state.food = food; app.render(); scrollTo(0, 0); };
@@ -20,7 +19,7 @@ const recipeLine = (d) => d.items.map(amount).join(', ');
 
 export function viewComida() {
   const f = app.state.food;
-  return { dia: viewDay, revisar: viewReview, alimento: viewFood, mano: viewManual, lista: viewList, cocina: viewKitchen, plato: viewDish, cambiar: viewChange, agua: () => viewWater(home) }[f.view](f);
+  return { dia: viewDay, revisar: viewReview, alimento: viewFood, mano: viewManual, lista: viewList, cocina: viewKitchen, plato: viewDish, cambiar: viewChange }[f.view](f);
 }
 
 // Sin IA (o sin internet): lo que reconozco se revisa, y el resto se apunta a mano
@@ -33,7 +32,7 @@ async function parse(text, meal) {
 // Me lo cuentas y yo decido el camino más corto: lo tuyo, al instante; lo demás, hablando
 async function tell(text) {
   if (c().tellLocal(text)) return app.refresh?.();
-  if (c().ai.ready && navigator.onLine) { requestAnimationFrame(() => document.querySelector('.cuentame')?.scrollIntoView({ behavior: 'smooth' })); return send(text, 'comida'); }
+  if (c().ai.ready && navigator.onLine) { requestAnimationFrame(() => document.querySelector('.cuentame')?.scrollIntoView({ behavior: 'smooth' })); return send(text, { place: 'comida' }); }
   return parse(text, mealNow());
 }
 
@@ -63,70 +62,57 @@ async function invent(o) {
 // ---------- El día ----------
 function viewDay() {
   const st = app.state, date = st.date, isToday = date === c().today(), move = (n) => { st.date = addDays(st.date, n); app.render(); };
-  const big = h('div', {}), meter = h('div', { class: 'medidores' }), talk = h('div', { class: 'charla corta', 'aria-live': 'polite' }), menu = h('section', { class: 'menu' }), water = h('div', {}), foot = h('p', { class: 'apagado peq pie' });
+  const big = h('div', {}), meter = h('div', { class: 'medidores' }), talk = h('div', { class: 'charla corta', 'aria-live': 'polite' }), menu = h('section', { class: 'menu' });
   const paint = () => {
     const d = c().foodDay(date), m = c().menu(date), { targets: t, total: sum, left } = d, over = left.kcal < 0;
     big.replaceChildren(h('p', { class: 'dia' }, isToday ? 'Hoy' : [longDate(date), ' ', h('button', { class: 'enlace', onclick: () => { st.date = d.today; app.render(); } }, 'Volver a hoy')]), h('h1', { class: 'hora' }, fmtInt(Math.abs(left.kcal))), h('p', { class: 'que' }, over ? `kcal por encima de ${fmtInt(t.kcal)}` : `kcal te quedan de ${fmtInt(t.kcal)}`));
     meter.replaceChildren(h('p', {}, h('b', {}, g0(sum.protein)), ` de proteína. ${left.protein ? `Te faltan ${left.protein} g` : sum.protein > t.proteinMax ? 'Más de la que necesitas' : 'Vas bien'}`), h('progress', { max: t.proteinMin, value: Math.max(0, Math.min(sum.protein, t.proteinMin)), 'aria-label': `${g0(sum.protein)} de ${t.proteinMin}` }), h('p', { class: 'apagado' }, `Hidratos ${g0(sum.carbs)}, grasa ${g0(sum.fat)}`));
-    if (isToday) { const last = c().messages(12).filter((x) => x.place === 'comida' && dayOf(new Date(x.at)) === d.today).slice(-2); talk.replaceChildren(...(talking() ? [] : last.map(bubble)), ...liveBubbles(), last.length || talking() ? h('a', { class: 'todo', href: '#entrenador' }, 'Toda la conversación') : ''); }
-    menu.replaceChildren(...menuNodes(m, d, isToday)); if (isToday) { water.replaceChildren(waterBlock(c().water(date), c().weigh(date))); keepStocked(m); }
-    foot.replaceChildren(`Repartida en 4 comidas, la proteína sale a unos ${Math.round(t.proteinMin / 4)}-${Math.round(t.proteinMax / 4)} g en cada una.${d.estimated ? ' Lo marcado como estimado puede variar bastante. ' : ' '}`, h('a', { href: '#evidencia/proteina' }, 'En qué se basa'));
+    if (isToday) { const chat = c().foodChat(), last = c().messages({ chat, limit: 2 }).filter((x) => dayOf(new Date(x.at)) === d.today); talk.replaceChildren(...(talking() ? [] : last.map(bubble)), ...liveBubbles(), last.length || talking() ? h('button', { class: 'enlace todo', onclick: () => goTo('#entrenador', { chat }) }, 'Toda la conversación') : ''); }
+    menu.replaceChildren(...menuNodes(m, d, isToday)); if (isToday) keepStocked(m);
   };
   const etiqueta = photoButton([icon('camara'), 'Etiqueta'], { 'aria-label': 'Foto de una etiqueta' }, 'Leyendo…', async (file) => { const r = await c().readLabel(await shrink(file)); go({ view: 'alimento', food: { ...r.food, pantry: true }, fromPhoto: true }); });
   const plato = photoButton([icon('comida'), 'Plato'], { 'aria-label': 'Foto de un plato' }, 'Mirando…', async (file) => { const { items } = await c().readDish(await shrink(file)); go({ view: 'revisar', items, foods: c().foods(), meal: mealNow(), fromDish: true }); });
   const quick = c().foods().filter((x) => x.usual_g || x.serving_g).slice(0, 6), form = composer({ id: 'que', cls: 'decir', placeholder: 'Un pincho de tortilla…', label: 'Cuéntame qué has comido o qué te apetece', onSend: tell });
-  const eatNow = (x) => act(() => { c().addEntries({ date, meal: mealNow(), items: [{ food_id: x.id, grams: x.usual_g || x.serving_g }] }); }, `Apuntado: ${x.name}, ${fmt(x.usual_g || x.serving_g)} ${x.unit}`);
+  const eatNow = (x) => act(() => c().addEntries({ date, meal: mealNow(), items: [{ food_id: x.id, grams: x.usual_g || x.serving_g }] }), `Apuntado: ${x.name}, ${fmt(x.usual_g || x.serving_g)} ${x.unit}`, (r) => r.ids.forEach((id) => c().removeEntry(id)));
   paint();
-  show(photoHead('h-comida', big, { corner: [h('button', { 'aria-label': 'Día anterior', onclick: () => move(-1) }, icon('atras')), h('button', { 'aria-label': 'Día siguiente', onclick: () => move(1) }, icon('delante'))] }),
+  show(photoHead('h-comida', big, { corner: [h('button', { 'aria-label': 'Día anterior', onclick: () => move(-1) }, icon('atras')), h('button', { 'aria-label': 'Día siguiente', onclick: () => move(1) }, icon('delante'))], small: true }),
     sections('dia'), meter,
     isToday ? h('section', { class: 'cuentame' }, h('h2', {}, 'Cuéntame'), talk, form) : null,
     date <= c().today() ? [h('div', { class: 'vias' }, etiqueta, plato, h('button', { onclick: () => go({ view: 'mano', meal: mealNow() }) }, icon('lapiz'), 'A mano')), quick.length ? h('div', { class: 'recientes', 'aria-label': 'Apuntar otra vez' }, quick.map((x) => h('button', { onclick: () => eatNow(x) }, x.name))) : null] : null,
     c().ai.ready ? null : h('p', { class: 'apagado peq' }, 'Sin la clave de la IA puedes usar tus alimentos y apuntar a mano, pero no conversar ni leer fotos. ', h('a', { href: '#ajustes/ia' }, 'Ponerla en Ajustes')),
-    menu, water, foot);
+    menu, h('p', { class: 'apagado peq pie' }, h('a', { href: '#evidencia/proteina' }, 'Cuánta proteína en cada comida'), ' y ', h('a', { href: '#progreso' }, 'lo que gastas frente a lo que comes')));
   app.refresh = paint; // desde aquí se repinta sin perder lo que estés escribiendo
 }
 
-// El menú: una línea por comida, con lo que ya he comido o lo que toca
+// El menú: una fila por comida, con sus kcal. Al abrirla, la tabla de alimentos
 function menuNodes(m, d, isToday) {
   const next = m.slots.find((s) => s.state === 'pendiente')?.key, future = m.date > d.today, title = h('h2', {}, isToday ? 'Tu menú de hoy' : future ? 'Tu menú' : 'Lo que comiste');
-  if (m.home < 3 && m.date >= d.today && !m.slots.some((s) => s.dish)) return [title, h('p', {}, m.home ? `Tienes ${plural(m.home, 'alimento marcado', 'alimentos marcados')} como "en casa". Con 3 ya puedo hacerte el menú.` : 'Para hacerte el menú necesito saber qué hay en tu cocina. Haz una foto a la etiqueta de cada cosa.'), h('button', { class: 'ancho', onclick: () => go({ view: 'lista' }) }, 'Llenar mi cocina'), h('ol', { class: 'menu-dia' }, m.slots.filter((s) => s.state === 'hecho').map((s) => slotRow(s, m, d, {})))];
+  if (m.home < 3 && m.date >= d.today && !m.slots.some((s) => s.dish)) return [title, h('p', {}, m.home ? `Tienes ${plural(m.home, 'alimento marcado', 'alimentos marcados')} como "en casa". Con 3 ya puedo hacerte el menú.` : 'Para hacerte el menú necesito saber qué hay en tu cocina. Haz una foto a la etiqueta de cada cosa.'), h('button', { class: 'ancho', onclick: () => go({ view: 'lista' }) }, 'Llenar mi cocina'), h('div', { class: 'dobleces' }, m.slots.filter((s) => s.state === 'hecho').map((s) => slotFold(s, m, d, {})))];
   const over = m.forecast.kcal - m.targets.kcal, open = m.slots.some((s) => s.dish), say = !open ? null : over > 250 ? `Hoy acabarás unas ${fmtInt(Math.round(over / 50) * 50)} kcal por encima. No pasa nada: mañana, el plan normal.` : over < -250 ? `Con esto te quedas unas ${fmtInt(Math.round(-over / 50) * 50)} kcal corto. Si tienes hambre, añade algo.` : `Con este menú acabas el día en ${fmtInt(m.forecast.kcal)} kcal y ${fmtInt(m.forecast.protein)} g de proteína.`;
-  return [title, h('ol', { class: 'menu-dia' }, m.slots.map((s) => slotRow(s, m, d, { next: s.key === next && isToday, future }))), say ? h('p', { class: 'apagado' }, say, over > 250 ? [' ', h('a', { href: '#evidencia/compensar' }, 'Por qué')] : null) : null];
+  return [title, h('div', { class: 'dobleces' }, m.slots.map((s) => slotFold(s, m, d, { next: s.key === next && isToday, future }))), say ? h('p', { class: 'apagado' }, say, over > 250 ? [' ', h('a', { href: '#evidencia/compensar' }, 'Por qué')] : null) : null];
 }
-function slotRow(s, m, d, { next = false, future = false }) {
-  const own = d.meals.find((x) => x.key === s.key), date = m.date, kcal = (n, plan) => h('span', { class: `plato-kcal${plan ? ' previsto' : ''}` }, fmtInt(n), h('small', {}, ' kcal')), dish = s.dish, open = () => go({ view: 'plato', meal: s.key });
-  const dishButton = dish && h('button', { class: 'plato-menu', onclick: open }, h('strong', {}, dish.name), h('span', { class: 'apagado' }, recipeLine(dish)), dish.habit ? h('span', { class: 'apagado' }, `Como casi siempre ${dish.habit.work ? 'los días de trabajo' : 'los días libres'}`) : null);
-  const eat = (label, cls) => h('button', { class: cls, onclick: () => act(() => { c().eatPlanned(date, s.key); }, 'Apuntado') }, label), change = () => h('button', { onclick: () => go({ view: 'cambiar', meal: s.key }) }, 'Cambiarlo');
-  const body = s.state === 'hecho' ? [h('ul', { class: 'platos' }, own.entries.map(entryRow)), own.entries.length > 1 ? h('button', { class: 'enlace todo', onclick: () => { if (confirm(`¿Borrar todo lo de ${THE_MEAL[s.key]}?`)) act(() => c().clearMeal(date, s.key), 'Borrado'); } }, 'Borrar todo') : null]
-    : s.state === 'saltada' ? h('p', { class: 'apagado' }, date < d.today ? 'Te la saltaste. ' : future ? 'Ese día te la saltas. ' : 'Hoy te la saltas. ', h('button', { class: 'enlace', onclick: () => act(() => c().skipMeal(date, s.key, false)) }, 'Volver a ponerla'))
-      : s.state === 'pasado' ? h('p', { class: 'apagado' }, 'Nada apuntado.')
-        : s.state === 'sin_apuntar' ? [h('p', {}, '¿Qué has tomado?'), dish ? h('p', { class: 'apagado' }, `Tocaba ${lower(dish.name)}.`) : null, h('div', { class: 'acciones' }, dish ? eat('Eso mismo', '') : null, h('button', { onclick: () => { const b = document.getElementById('que'); b.value = `En ${THE_MEAL[s.key]} he tomado `; b.focus(); b.dispatchEvent(new Event('input')); } }, 'Otra cosa'), h('button', { onclick: () => act(() => c().skipMeal(date, s.key, true)) }, 'Nada'))]
-          : dish ? [dishButton, next ? h('div', { class: 'acciones' }, eat('Me lo he comido', 'principal'), change()) : null]
-            : inventing ? h('p', { class: 'pensando' }, 'Pensando platos con lo que tienes en casa…') : [h('p', { class: 'apagado' }, `Hueco de ${fmtInt(s.budget.kcal)} kcal y ${s.budget.protein} g de proteína.`), c().ai.ready && m.home >= 3 ? h('button', { onclick: () => invent({ meals: [s.key] }) }, 'Buscarme un plato') : null];
-  return h('li', { class: `${s.state}${next ? ' ahora' : ''}` }, h('span', { class: 'h' }, s.time), h('div', {}, h('div', { class: 'toma-cab' }, h('h3', {}, s.name), s.state === 'hecho' ? kcal(own.total.kcal) : dish && s.state === 'pendiente' ? kcal(dish.total.kcal, true) : null), body));
+const dishTable = (dish) => table(['Alimento', 'Cantidad', 'kcal'], dish.items.map((i) => [i.name, grams(i), fmtInt(i.kcal ?? 0)]), ['Total', '', fmtInt(dish.total.kcal)]);
+function slotFold(s, m, d, { next = false, future = false }) {
+  const own = d.meals.find((x) => x.key === s.key), date = m.date, dish = s.dish, id = `menu-${s.key}`;
+  const eat = (label, cls) => h('button', { class: cls, onclick: () => act(() => { c().eatPlanned(date, s.key); }, 'Apuntado', () => c().clearMeal(date, s.key)) }, label), change = () => h('button', { onclick: () => go({ view: 'cambiar', meal: s.key }) }, 'Cambiarlo');
+  const name = h('span', { class: 'de-menu' }, h('span', { class: 'h' }, s.time), h('span', {}, s.name.replace(' o batido', ''), h('small', {}, s.state === 'hecho' ? own.entries.map((e) => e.name).join(', ') : s.state === 'saltada' ? 'Te la saltas' : s.state === 'pasado' ? 'Nada apuntado' : s.state === 'sin_apuntar' ? '¿Qué has tomado?' : dish ? dish.name : inventing ? 'Pensando platos…' : 'Sin plato aún')));
+  const value = s.state === 'hecho' ? fmtInt(own.total.kcal) : dish && ['pendiente', 'sin_apuntar'].includes(s.state) ? h('span', { class: 'previsto' }, fmtInt(dish.total.kcal)) : '';
+  const body = () => (s.state === 'hecho' ? [eatenTable(own, date), own.entries.length > 1 ? h('button', { class: 'enlace todo', onclick: () => { if (confirm(`¿Borrar todo lo de ${THE_MEAL[s.key]}?`)) act(() => c().clearMeal(date, s.key), 'Borrado'); } }, 'Borrar todo') : null]
+    : s.state === 'saltada' ? h('p', { class: 'apagado' }, h('button', { class: 'enlace', onclick: () => act(() => c().skipMeal(date, s.key, false)) }, 'Volver a ponerla'))
+      : s.state === 'pasado' ? h('p', { class: 'apagado' }, 'Si te acuerdas, apúntalo con «A mano».')
+        : s.state === 'sin_apuntar' ? [dish ? [h('p', { class: 'apagado' }, `Tocaba ${lower(dish.name)}.`), dishTable(dish)] : null, h('div', { class: 'acciones' }, dish ? eat('Eso mismo', '') : null, h('button', { onclick: () => { const b = document.getElementById('que'); b.value = `En ${THE_MEAL[s.key]} he tomado `; b.focus(); b.dispatchEvent(new Event('input')); } }, 'Otra cosa'), h('button', { onclick: () => act(() => c().skipMeal(date, s.key, true)) }, 'Nada'))]
+          : dish ? [dishTable(dish), dish.habit ? h('p', { class: 'apagado peq' }, `Como casi siempre ${dish.habit.work ? 'los días de trabajo' : 'los días libres'}.`) : null, h('div', { class: 'acciones' }, future ? null : eat('Me lo he comido', next ? 'principal' : ''), dish.steps?.length ? h('button', { onclick: () => go({ view: 'plato', meal: s.key }) }, 'Cómo se hace') : null, change())]
+            : [h('p', { class: 'apagado' }, `Hueco de ${fmtInt(s.budget.kcal)} kcal y ${s.budget.protein} g de proteína.`), c().ai.ready && m.home >= 3 && !inventing ? h('button', { onclick: () => invent({ meals: [s.key] }) }, 'Buscarme un plato') : null]);
+  return fold(id, name, value, body, { open: next || s.state === 'sin_apuntar', cls: `${s.state}${next ? ' ahora' : ''}` });
 }
 
-function entryRow(e) {
-  const edit = h('div', { class: 'editar', hidden: true });
-  const row = h('li', {},
-    h('button', { class: 'plato', 'aria-expanded': 'false', onclick: (ev) => {
-      edit.hidden = !edit.hidden; ev.currentTarget.setAttribute('aria-expanded', String(!edit.hidden));
-    } },
-      h('span', { class: 'plato-nombre' }, e.name, e.estimated ? tag() : null),
-      h('span', { class: 'plato-kcal' }, fmtInt(e.kcal), h('small', {}, ' kcal')),
-      h('span', { class: 'apagado peq' }, [e.grams ? `${fmt(e.grams)} ${e.unit}` : null, `${fmt(e.protein)} g de proteína`].filter(Boolean).join(', '))),
-    edit);
-  let grams = e.grams;
-  edit.append(...[
-    e.grams ? stepper(e.unit === 'ml' ? 'Mililitros' : 'Gramos', e.grams, 10, 0, (v) => { grams = v; }) : null,
-    h('div', { class: 'par' },
-      h('button', { onclick: () => { if (confirm(`¿Quitar ${e.name}?`)) act(() => c().removeEntry(e.id), 'Borrado'); } }, 'Quitar'),
-      e.grams ? h('button', { class: 'principal', onclick: () => {
-        if (!grams) return toast('Escribe los gramos', true);
-        act(() => c().resizeEntry(e.id, { grams }), 'Guardado');
-      } }, 'Guardar') : null),
-  ].filter(Boolean));
-  return row;
+// Lo comido: un alimento por fila. Al tocarlo se corrige la cantidad o se borra
+function eatenTable(own, date) {
+  const st = app.state, rows = []; for (const e of own.entries) {
+    const open = st.entry === e.id; rows.push({ cells: [[e.name, e.estimated ? tag() : null], e.grams ? `${fmt(e.grams)} ${e.unit}` : '–', fmtInt(e.kcal)], cls: open ? 'elegida' : null, onclick: () => { st.entry = open ? null : e.id; (app.refresh ?? app.render)(); } });
+  }
+  const e = own.entries.find((x) => x.id === st.entry); let g = e?.grams;
+  return [table(['Alimento', 'Cantidad', 'kcal'], rows, own.entries.length > 1 ? ['Total', '', fmtInt(own.total.kcal)] : null), e ? h('div', { class: 'editar' }, h('p', { class: 'apagado' }, `${e.name}: ${fmt(e.protein)} g de proteína${e.carbs != null ? `, ${fmt(e.carbs)} de hidratos` : ''}${e.fat != null ? `, ${fmt(e.fat)} de grasa` : ''}.`), e.grams ? stepper(e.unit === 'ml' ? 'Mililitros' : 'Gramos', e.grams, 10, 0, (v) => { g = v; }) : null, h('div', { class: 'par' }, h('button', { onclick: () => { st.entry = null; act(() => c().removeEntry(e.id), 'Borrado'); } }, 'Borrar'), e.grams ? h('button', { class: 'principal', onclick: () => { if (!g) return toast('Escribe los gramos', true); st.entry = null; act(() => c().resizeEntry(e.id, { grams: g }), 'Guardado'); } }, 'Guardar') : null)) : null];
 }
 
 // ---------- Revisar antes de guardar ----------
@@ -239,36 +225,35 @@ function viewManual(f) {
 
 // ---------- Mis alimentos ----------
 function viewList() {
-  const foods = c().foods().sort((a, b) => a.outside - b.outside), plain = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), list = h('ul', { class: 'platos' });
+  const st = app.state, foods = c().foods(), old = c().leftovers(), plain = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), list = h('div', { class: 'dobleces' });
+  const house = (x) => h('button', { class: 'en-casa', 'aria-pressed': String(x.pantry), 'aria-label': `${x.name}: ${x.pantry ? 'lo tengo en casa' : 'no lo tengo'}`, onclick: () => act(() => c().setPantry(x.id, !x.pantry), x.pantry ? `Ya no hay ${lower(x.name)}` : `${x.name}, en casa`, () => c().setPantry(x.id, x.pantry)) }, icon('casa'));
+  const rows = (l, out) => table(out ? ['Alimento', 'Ración', 'kcal'] : ['Alimento', 'kcal en 100', ''], l.map((x) => ({ cells: [[x.name, x.brand ? h('small', {}, x.brand) : null, x.estimated && !out ? tag() : null], ...(out ? [`${fmt(x.serving_g ?? 100)} ${x.unit}`, fmtInt((x.kcal * (x.serving_g ?? 100)) / 100)] : [fmtInt(x.kcal), house(x)])], onclick: () => go({ view: 'alimento', id: x.id, food: { ...x } }) })));
   const paint = (q = '') => {
-    const hits = foods.filter((x) => plain(`${x.name} ${x.brand}`).includes(plain(q)));
-    list.replaceChildren(...hits.map((x) => h('li', { class: 'guardado' }, h('button', { class: 'en-casa', disabled: x.outside, 'aria-pressed': String(x.pantry), 'aria-label': `${x.name}: en casa`, onclick: (e) => attempt(() => { x.pantry = !x.pantry; c().setPantry(x.id, x.pantry); e.currentTarget.setAttribute('aria-pressed', String(x.pantry)); }) }, icon('casa')),
-      h('button', { class: 'plato', 'aria-label': `Ver ${x.name}`, onclick: () => go({ view: 'alimento', id: x.id, food: { ...x } }) }, h('span', { class: 'plato-nombre' }, x.name, x.estimated ? tag() : null), h('span', { class: 'plato-kcal' }, fmtInt(x.kcal), h('small', {}, ' kcal')), h('span', { class: 'apagado peq' }, [x.brand, x.outside ? `de fuera, unos ${fmt(x.serving_g ?? 100)} g por ración` : `${fmt(x.protein)} g de proteína por 100 ${x.unit}`].filter(Boolean).join(', '))))),
-      ...(hits.length ? [] : [h('li', { class: 'apagado vacio' }, foods.length ? 'Ninguno se llama así.' : 'Aún no tienes ninguno. Haz una foto a la etiqueta de cada cosa que tengas en casa: con eso la app calcula exacto y cocina contigo.')]));
+    if (q) { const hits = foods.filter((x) => plain(`${x.name} ${x.brand}`).includes(plain(q))); return list.replaceChildren(hits.length ? rows(hits, false) : h('p', { class: 'apagado' }, 'Ninguno se llama así.')); }
+    const groups = [['casa', 'En casa', foods.filter((x) => x.pantry), 'Con esto te hago el menú. Toca la casita cuando se acabe algo.'], ['acabado', 'No me queda', foods.filter((x) => !x.pantry && !x.outside), null], ['fuera', 'De fuera', foods.filter((x) => x.outside), 'Lo que has comido en bares o en otras casas. Son estimaciones.']];
+    list.replaceChildren(...groups.filter(([, , l]) => l.length).map(([k, t, l, help]) => fold(`al-${k}`, t, String(l.length), () => [help ? h('p', { class: 'apagado peq' }, help) : null, rows(l, k === 'fuera'), k === 'acabado' && old.length ? h('button', { class: 'ancho', onclick: () => { if (confirm(`¿Borrar ${old.map((x) => x.name.toLowerCase()).join(', ')}? Son estimaciones que ni has comido ni tienes en casa.`)) act(() => c().clearLeftovers(), 'Borrados'); } }, `Borrar ${plural(old.length, 'que no uso', 'que no uso')}`) : null], { open: k === 'casa' })));
   };
-  paint(); const home_ = foods.filter((x) => x.pantry).length;
-  const label = photoButton([icon('camara'), 'Fotos de etiquetas'], { class: 'principal ancho con-icono', 'aria-label': 'Fotos de etiquetas' }, 'Leyendo…', readMany, true);
-  show(h('header', { class: 'cab' }, h('h1', {}, 'Mis alimentos')), sections('lista'), label, h('button', { class: 'ancho', onclick: () => go({ view: 'alimento', food: { unit: 'g', pantry: true } }) }, 'Añadir a mano'),
-    foods.length < 6 ? h('p', { class: 'apagado' }, 'Puedes hacer las fotos en la cocina y elegirlas aquí todas juntas: las leo mientras confirmas.') : null,
-    c().ai.ready ? h('section', {}, h('h2', {}, '¿Sin etiqueta?'), h('p', { class: 'apagado' }, 'Fruta, verdura, carne o pescado al corte: escríbelo y lo guardo con valores de tablas.'), composer({ id: 'compra', placeholder: 'Plátanos, tomates, pollo…', label: 'Lo que tienes sin etiqueta', cls: 'compra', onSend: (t) => { home(); requestAnimationFrame(() => document.querySelector('.cuentame')?.scrollIntoView()); return send(`Tengo en casa: ${t}. Guárdalo en mi cocina.`, 'comida'); } })) : null,
-    foods.length ? h('p', { class: 'apagado' }, h('span', { class: 'mini-casa' }, icon('casa')), ` marca lo que tienes ahora en casa: ${plural(home_, 'alimento', 'alimentos')}.`) : null,
-    foods.length > 5 ? h('input', { type: 'search', placeholder: `Buscar entre ${foods.length}`, 'aria-label': 'Buscar en mis alimentos', oninput: (e) => paint(e.target.value) }) : null, list);
+  paint(); const label = photoButton([icon('camara'), 'Fotos de etiquetas'], { class: 'principal ancho con-icono', 'aria-label': 'Fotos de etiquetas' }, 'Leyendo…', readMany, true);
+  show(h('header', { class: 'cab' }, h('h1', {}, 'Mis alimentos')), sections('lista'), label,
+    foods.length ? null : h('p', { class: 'apagado' }, 'Aún no tienes ninguno. Haz una foto a la etiqueta de cada cosa que tengas en casa: puedes hacerlas todas y elegirlas aquí juntas, y las leo mientras confirmas.'),
+    foods.length > 5 ? h('input', { type: 'search', placeholder: `Buscar entre ${foods.length}`, 'aria-label': 'Buscar en mis alimentos', oninput: (e) => paint(e.target.value) }) : null, list,
+    h('div', { class: 'dobleces' }, fold('al-mas', 'Añadir sin etiqueta', '', () => [c().ai.ready ? [h('p', { class: 'apagado' }, 'Fruta, verdura, carne o pescado al corte: escríbelo y lo guardo con valores de tablas.'), composer({ id: 'compra', placeholder: 'Plátanos, tomates, pollo…', label: 'Lo que tienes sin etiqueta', cls: 'compra', onSend: (t) => { home(); requestAnimationFrame(() => document.querySelector('.cuentame')?.scrollIntoView()); return send(`Tengo en casa: ${t}. Guárdalo en mi cocina.`, { place: 'comida' }); } })] : null, h('button', { class: 'ancho', onclick: () => go({ view: 'alimento', food: { unit: 'g', pantry: true } }) }, 'Escribir los números a mano')], { open: !foods.length })));
+  if (st.food.top) scrollTo(0, 0);
 }
 
 // ---------- Cocina ----------
 function viewKitchen(f) {
   const pantry = c().foods().filter((x) => x.pantry), meal = f.meal ??= mealNow(), b = c().mealBudget(app.state.date, meal), saved = c().dishes(); f.kcal ??= b.kcal; f.protein ??= b.protein;
   const cook = h('button', { class: 'principal ancho grande', onclick: () => busy(cook, 'Pensando platos…', async () => { const r = await c().cook({ date: app.state.date, meal: f.meal, kcal: f.kcal, protein: f.protein, wish: f.wish }); f.result = r; app.render(); document.querySelector('.recetas')?.scrollIntoView({ behavior: 'smooth' }); }) }, f.result ? 'Proponer otros platos' : 'Proponer platos');
-  const card = (r, own) => { const miss = own ? r.items.filter((x) => !x.home).map((x) => lower(x.name)) : []; return h('li', { class: r.liked < 0 ? 'vetado' : '' }, h('button', { onclick: () => go({ view: 'plato', recipe: r, own, meal: f.meal, from: f }) }, h('strong', {}, r.name), h('span', { class: 'rec-num' }, h('b', {}, fmtInt(r.total.kcal)), ' kcal ', h('b', {}, fmtInt(r.total.protein)), ' g de proteína'), h('span', { class: 'apagado' }, [r.minutes ? `${r.minutes} min` : null, r.liked < 0 ? 'No sale en tus menús' : r.liked > 0 ? 'Te gusta' : null, miss.length ? `Te falta ${miss.join(', ')}` : `Lleva ${r.items.map((x) => lower(x.name)).join(', ')}`, !own && !r.fits ? 'Se queda lejos de tu objetivo' : null].filter(Boolean).join('. ')))); };
+  // Mis platos, plegados: nombre y kcal; dentro, los ingredientes
+  const mine = (r) => { const miss = r.items.filter((x) => !x.home).map((x) => lower(x.name)); return fold(`plato-${r.id}`, h('span', { class: r.liked < 0 ? 'vetado' : null }, r.name, miss.length || r.liked ? h('small', {}, r.liked < 0 ? 'No sale en tus menús' : miss.length ? `Te falta ${miss.join(', ')}` : 'Te gusta') : null), fmtInt(r.total.kcal), () => [table(['Alimento', 'Cantidad', 'kcal'], r.items.map((i) => [i.name, grams(i), fmtInt((i.food.kcal * i.grams) / 100)]), ['Total', `${fmtInt(r.total.protein)} g prot.`, fmtInt(r.total.kcal)]), h('button', { class: 'ancho', onclick: () => go({ view: 'plato', recipe: r, own: true, meal: f.meal, from: f }) }, 'Abrir el plato')]); };
+  const card = (r) => h('li', {}, h('button', { onclick: () => go({ view: 'plato', recipe: r, own: false, meal: f.meal, from: f }) }, h('strong', {}, r.name), h('span', { class: 'rec-num' }, h('b', {}, fmtInt(r.total.kcal)), ' kcal ', h('b', {}, fmtInt(r.total.protein)), ' g de proteína'), h('span', { class: 'apagado' }, [r.minutes ? `${r.minutes} min` : null, `Lleva ${r.items.map((x) => lower(x.name)).join(', ')}`, r.fits ? null : 'Se queda lejos de tu objetivo'].filter(Boolean).join('. '))));
   const more = h('button', { class: 'ancho', disabled: inventing, onclick: () => invent({}) }, inventing ? 'Pensando platos…' : 'Ideas nuevas para todo el día');
-  show(h('header', { class: 'cab' }, h('h1', {}, 'Cocina'), h('p', { class: 'apagado' }, 'Platos con lo que tienes en casa, ajustados a lo que te queda hoy.')), sections('cocina'),
-    pantry.length < 3 ? h('div', { class: 'vacio-grande' }, h('p', {}, pantry.length ? `Solo tienes ${plural(pantry.length, 'alimento marcado', 'alimentos marcados')} como "en casa". Con 3 ya puedo proponerte algo.` : 'Primero dime qué hay en tu cocina. Haz fotos de las etiquetas y márcalas como "en casa".'), h('button', { class: 'principal ancho', onclick: () => go({ view: 'lista' }) }, 'Llenar mi cocina'))
-      : [h('h2', {}, '¿Para cuándo?'), mealPicker(f, () => { f.kcal = f.protein = null; f.result = null; app.render(); }),
-        h('p', { class: 'apagado' }, `Hoy te quedan ${fmtInt(Math.max(0, b.left.kcal))} kcal y ${b.left.protein} g de proteína para ${plural(b.meals, 'comida', 'comidas')}.`),
-        h('div', { class: 'par' }, stepper('Calorías', f.kcal, 50, 150, (v) => { f.kcal = v; }), stepper('Proteína', f.protein, 5, 0, (v) => { f.protein = v; })),
-        field('antojo', '¿Algo que tener en cuenta?', h('input', { type: 'text', id: 'antojo', maxlength: 200, value: f.wish ?? '', placeholder: 'Rápido, para llevar, sin horno…', oninput: (e) => { f.wish = e.target.value; } })), cook,
-        f.result ? h('ol', { class: 'recetas' }, f.result.recipes.map((r) => card(r, false))) : null],
-    saved.length || pantry.length >= 3 ? h('section', {}, h('h2', {}, 'Mis platos'), h('p', { class: 'apagado' }, 'De aquí sale tu menú de cada día.'), pantry.length >= 3 && c().ai.ready ? more : null, h('ol', { class: 'recetas' }, saved.map((r) => card(r, true)))) : null);
+  const ask = () => [mealPicker(f, () => { f.kcal = f.protein = null; f.result = null; app.render(); }), h('p', { class: 'apagado' }, `Hoy te quedan ${fmtInt(Math.max(0, b.left.kcal))} kcal y ${b.left.protein} g de proteína para ${plural(b.meals, 'comida', 'comidas')}.`),
+    h('div', { class: 'par' }, stepper('Calorías', f.kcal, 50, 150, (v) => { f.kcal = v; }), stepper('Proteína', f.protein, 5, 0, (v) => { f.protein = v; })), field('antojo', '¿Algo que tener en cuenta?', h('input', { type: 'text', id: 'antojo', maxlength: 200, value: f.wish ?? '', placeholder: 'Rápido, para llevar, sin horno…', oninput: (e) => { f.wish = e.target.value; } })), cook, f.result ? h('ol', { class: 'recetas' }, f.result.recipes.map(card)) : null];
+  show(h('header', { class: 'cab' }, h('h1', {}, 'Cocina')), sections('cocina'),
+    pantry.length < 3 ? h('div', { class: 'vacio-grande' }, h('p', {}, pantry.length ? `Solo tienes ${plural(pantry.length, 'alimento marcado', 'alimentos marcados')} como "en casa". Con 3 ya puedo proponerte algo.` : 'Primero dime qué hay en tu cocina. Haz fotos de las etiquetas y márcalas como "en casa".'), h('button', { class: 'principal ancho', onclick: () => go({ view: 'lista' }) }, 'Llenar mi cocina')) : null,
+    h('div', { class: 'dobleces' }, pantry.length < 3 ? null : fold('ideas', 'Pedir ideas para una comida', '', ask, { open: Boolean(f.result) || !saved.length })), saved.length || pantry.length >= 3 ? h('section', { class: 'mis-platos' }, h('h2', {}, 'Mis platos'), h('p', { class: 'apagado' }, 'De aquí sale tu menú de cada día.'), h('div', { class: 'dobleces' }, saved.map(mine)), pantry.length >= 3 && c().ai.ready ? more : null) : null);
 }
 
 // Un plato: el del menú (con los gramos de hoy), uno mío o una propuesta
@@ -278,7 +263,7 @@ function viewDish(f) {
   const put = () => attempt(() => { const key = id ? `r${id}` : `r${c().saveDish({ ...r, meals: [f.meal] }).id}`; c().swapDish(date, f.meal, { pick: key }); toast('Puesto en tu menú'); home(); });
   const like = (v) => attempt(() => { c().likeDish(id, v); toast(v > 0 ? 'Saldrá más a menudo' : v < 0 ? 'No volverá a salir' : 'Guardado'); if (f.recipe) f.recipe.liked = v; if (v < 0 && !f.recipe) { c().swapDish(date, f.meal, { reason: 'otro' }); home(); } });
   show(backHead(r.name, back), h('div', { class: 'suma' }, h('b', {}, `${fmtInt(r.total.kcal)} kcal`), h('span', {}, `${fmtInt(r.total.protein)} g de proteína, ${fmtInt(r.total.carbs)} g de hidratos, ${fmtInt(r.total.fat)} g de grasa`)), h('p', { class: 'apagado' }, [s ? `${into}, ${s.time}` : null, r.minutes ? `Se hace en ${r.minutes} minutos` : null, s ? 'Cantidades ajustadas a lo que te queda hoy' : null].filter(Boolean).join('. ')),
-    h('h2', {}, 'Ingredientes'), h('ul', { class: 'ingredientes' }, r.items.map((i) => h('li', {}, h('b', {}, grams(i)), i.unit_g ? `${i.name} (${fmt(i.grams)} ${i.unit})` : i.name)), (r.extras ?? []).map((x) => h('li', { class: 'apagado' }, h('b', {}, 'Al gusto'), x))), r.steps?.length ? [h('p', { class: 'apagado peq' }, 'Pesa en crudo y en seco, como en la etiqueta.'), h('h2', {}, 'Cómo se hace'), h('ol', { class: 'pasos' }, r.steps.map((x) => h('li', {}, x)))] : null,
+    table(['Ingrediente', 'Cantidad', 'kcal'], [...r.items.map((i) => [i.name, i.unit_g ? `${grams(i)} (${fmt(i.grams)} ${i.unit})` : grams(i), fmtInt(i.kcal ?? (i.food ? (i.food.kcal * i.grams) / 100 : 0))]), ...(r.extras ?? []).map((x) => ({ cells: [x, 'al gusto', ''], cls: 'apagado' }))], ['Total', '', fmtInt(r.total.kcal)]), r.steps?.length ? [h('p', { class: 'apagado peq' }, 'Pesa en crudo y en seco, como en la etiqueta.'), h('h2', {}, 'Cómo se hace'), h('ol', { class: 'pasos' }, r.steps.map((x) => h('li', {}, x)))] : null,
     s ? [future ? null : h('button', { class: 'principal ancho grande', onclick: () => attempt(() => { c().eatPlanned(date, f.meal); toast('Apuntado'); home(); }) }, 'Me lo he comido'), h('div', { class: 'par' }, future ? null : h('button', { onclick: () => go({ view: 'revisar', items, foods: c().foods(), meal: f.meal }) }, 'Otras cantidades'), h('button', { onclick: () => go({ view: 'cambiar', meal: f.meal }) }, 'Cambiarlo'))]
       : [h('button', { class: 'principal ancho grande', onclick: put }, `Ponerlo en ${THE_MEAL[f.meal]}`), future ? null : h('button', { class: 'ancho', onclick: () => go({ view: 'revisar', items, foods: c().foods(), meal: f.meal }) }, 'Ya me lo he comido'), f.own ? null : h('button', { class: 'ancho', onclick: () => attempt(() => { c().saveDish(r); toast('Guardado en Mis platos'); }) }, 'Guardar en Mis platos')],
     id ? [h('p', { class: 'rotulo' }, '¿Te gusta este plato?'), choices([[1, 'Me gusta'], [0, 'Me da igual'], [-1, 'No más']], r.liked, like, { label: '¿Te gusta este plato?', cls: 'tres' })] : null,
@@ -288,7 +273,7 @@ function viewDish(f) {
 // "No me apetece" o "no lo tengo": otros platos posibles, o decir qué quiero
 function viewChange(f) {
   const date = app.state.date, s = c().menu(date).slots.find((x) => x.key === f.meal), now = s?.dish, list = c().otherDishes(date, f.meal).slice(0, 5), into = THE_MEAL[f.meal], today = date === c().today();
-  const swap = (o, msg) => attempt(() => { c().swapDish(date, f.meal, o); toast(msg); home(); }), ask = (t) => { home(); return send(`Para ${into} de hoy: ${t}`, 'comida'); };
+  const swap = (o, msg) => attempt(() => { c().swapDish(date, f.meal, o); toast(msg); home(); }), ask = (t) => { home(); return send(`Para ${into} de hoy: ${t}`, { place: 'comida' }); };
   show(top(`Cambiar ${into}`), now ? h('p', { class: 'apagado' }, `Ahora toca ${lower(now.name)}.`) : null,
     list.length ? [h('h2', {}, 'Puedes hacer'), h('ol', { class: 'recetas' }, list.map((d) => h('li', {}, h('button', { onclick: () => swap({ reason: 'no_apetece', pick: d.key }, 'Cambiado') }, h('strong', {}, d.name), h('span', { class: 'rec-num' }, h('b', {}, fmtInt(d.total.kcal)), ' kcal ', h('b', {}, fmtInt(d.total.protein)), ' g de proteína'), h('span', { class: 'apagado' }, `${recipeLine(d)}${d.minutes ? `. ${d.minutes} min` : ''}`)))))] : h('p', {}, 'No te queda otro plato guardado para esta comida.'),
     today && c().ai.ready ? h('section', {}, h('h2', {}, '¿Qué te apetece?'), composer({ id: 'antojo', placeholder: 'Algo frío y rápido, con huevo…', label: 'Qué te apetece', onSend: ask })) : null,

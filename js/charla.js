@@ -1,9 +1,9 @@
-// La conversación. La usan Entrenador (entera) y Comida (lo último). Aquí están las burbujas, lo
+// Una conversación. La usan Entrenador (cada chat, entero) y Comida (lo último del suyo). Aquí están las burbujas, lo
 // que se apunta al momento con su "Deshacer", y el envío.
 import { app, h, icon, toast, act, attempt } from './ui.js';
 
 const c = () => app.core;
-let live = null; // lo que se está contestando ahora mismo
+let live = null; // lo que se está contestando ahora mismo, y en qué chat (null: uno nuevo)
 export const talking = () => live;
 
 // Títulos de los estudios. Se calculan una vez por repintado, no una por mensaje
@@ -30,11 +30,12 @@ export const liveBubbles = () => (live ? [h('div', { class: 'globo mio' }, h('p'
   : app.state.urgent ? [h('div', { class: 'aviso', role: 'alert' }, app.state.urgent)] : []);
 
 // Repinta la conversación solo si se está viendo
-const seen = () => location.hash.startsWith('#entrenador') || (location.hash.startsWith('#comida') && app.state.food.view === 'dia');
+const seen = () => (location.hash.startsWith('#entrenador') && !app.state.chats && !app.state.memory) || (location.hash.startsWith('#comida') && app.state.food.view === 'dia');
 const repaint = () => { if (seen()) (app.refresh ?? app.render)(); };
-export async function send(text, place, onText = () => {}) {
-  if (live) return; live = { ask: text, text: '', acts: [], urgent: c().urgent(text) }; app.state.urgent = live.urgent; repaint(); let failed = null;
-  try { await c().chat(text, (t) => { live.text = t; const el = document.getElementById('llegando'); if (el) { el.replaceChildren(...rich(t)); onText(); } }, { place, onAct: (l) => { live.acts = [...l]; repaint(); } }); } catch (e) { failed = e; } finally { live = null; }
+// place: 'comida' va siempre a su chat. chat: null empieza uno nuevo, y la pantalla sigue en él
+export async function send(text, { place = 'entrenador', chat = null, onText = () => {} } = {}) {
+  if (live) return; live = { ask: text, text: '', acts: [], urgent: c().urgent(text), chat: place === 'comida' ? c().foodChat() : chat }; app.state.urgent = live.urgent; repaint(); let failed = null;
+  try { const id = await c().chat(text, (t) => { live.text = t; const el = document.getElementById('llegando'); if (el) { el.replaceChildren(...rich(t)); onText(); } }, { place, chat, onAct: (l) => { live.acts = [...l]; repaint(); } }); if (place !== 'comida' && app.state.chat === chat) app.state.chat = id; } catch (e) { failed = e; } finally { live = null; }
   if (failed) { app.state.draft = text; repaint(); const box = document.querySelector('.redactar textarea'); if (box && !box.value) box.value = text; throw failed; } repaint();
 }
 

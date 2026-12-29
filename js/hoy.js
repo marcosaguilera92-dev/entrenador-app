@@ -1,57 +1,65 @@
-// Hoy: qué toca ahora, cómo estás, el horario y lo que hay que apuntar cada día.
-import { app, h, icon, show, toast, act, attempt, fmt, fmtInt, parseNum, longDate, dateText, addDays, plural, clock, stepper, choices, field, numInput, photoHead, backHead, bigKg } from './ui.js';
+// Hoy: tu día de un vistazo. Arriba, lo que toca con su foto (cambia al recorrer el día con el dedo);
+// debajo, los accesos, cómo estás y el horario. El resto, plegado.
+import { app, h, icon, show, toast, act, attempt, fmt, fmtInt, parseNum, longDate, dateText, plural, clock, stepper, field, numInput, backHead, fold, table, goTo } from './ui.js';
 import { effortPicker } from './gimnasio.js';
 import { kcalCard } from './progreso.js';
 import { wakeAudio, beep, bell, keepAwake } from './timer.js';
-import { waterBlock } from './agua.js';
+import { waterTile, stepsTile } from './agua.js';
+import { balanceTile } from './balance.js';
 import { keepStocked } from './comida.js';
-import { clockMins as mins, minsOf } from '../core/rules/dates.js';
+import { timed, skyline, weekStrip, timeline, span } from './dia.js';
+import { clockMins as mins, clockText, minsOf } from '../core/rules/dates.js';
 
 const c = () => app.core;
-const nowMins = () => minsOf(c().now());
-const ACTIVE = ['gimnasio', 'boxeo', 'futbol', 'partido', 'cinta', 'movilidad'], PHOTO = { gimnasio: 'h-pin', boxeo: 'h-boxeo', futbol: 'h-futbol', partido: 'h-futbol' };
-const LOG_KIND = { boxeo: 'boxeo', futbol: 'futbol', partido: 'partido', cinta: 'cinta', movilidad: 'movilidad' };
+const LOG_KIND = { boxeo: 'boxeo', futbol: 'futbol', partido: 'partido', cinta: 'cinta', movilidad: 'movilidad' }, MEAL = ['desayuno', 'comida', 'merienda', 'cena'];
 
 export function viewHoy() {
-  const st = app.state, d = c().day(st.date), p = d.plan, isToday = st.date === d.today, items = p.items.filter((i) => !i.removed && i.start), now = nowMins();
-  if (st.log) return viewActivity(st.log);
-  if (st.rounds) return viewRounds(st.rounds);
-  const nowItem = isToday ? items.find((i) => i.end && mins(i.start) <= now && now < mins(i.end)) : null, pending = (i) => !isToday || (i.end ? mins(i.end) > now : mins(i.start) + 60 > now);
-  const doneKinds = new Set(d.activities.map((a) => a.kind));
-  const next = items.find((i) => ACTIVE.includes(i.type) && pending(i) && !doneKinds.has(i.type)), go = (n) => { st.date = addDays(st.date, n); app.render(); };
-  const title = next?.type === 'gimnasio' && p.gym ? p.gym.title : next?.label;
+  const st = app.state; if (st.log) return viewActivity(st.log); if (st.rounds) return viewRounds(st.rounds);
+  const d = c().day(st.date), p = d.plan, isToday = st.date === d.today, past = st.date < d.today, now = isToday ? minsOf(c().now()) : null, day = timed(p.items), done = new Set(d.activities.map((a) => a.kind)), slot = (type) => d.menu.slots.find((s) => s.key === type);
+  const later = (i) => now == null || i.e > now, first = !isToday ? day.all.find((i) => i.look.group === 'deporte') ?? day.all[0] : day.all.find((i) => ['deporte', 'paseo'].includes(i.look.group) && !done.has(i.type) && later(i)) ?? (isToday && day.all.some((i) => i.look.group === 'deporte') ? null : day.all.find(later)) ?? null;
+  const title = (i) => (i.type === 'gimnasio' && p.gym ? p.gym.title : i.label), dishOf = (i) => (MEAL.includes(i.type) ? slot(i.type) : null);
+  const detail = (i) => { const s = dishOf(i); if (s) return s.state === 'hecho' ? 'Ya lo has apuntado' : s.state === 'saltada' ? 'Hoy te la saltas' : s.dish ? `${s.dish.name}, ${fmtInt(s.dish.total.kcal)} kcal` : ''; return done.has(i.type) ? 'Hecho' : i.type === 'dormir' ? 'A dormir' : i.type === 'llegada' ? 'Llega con tiempo' : `${span(i.len)}, hasta las ${clockText(i.e)}`; };
+  const go = (date) => { Object.assign(st, { date, pick: null, block: null }); app.render(); };
 
-  const corner = [h('button', { 'aria-label': 'Día anterior', onclick: () => go(-1) }, icon('atras')), h('button', { 'aria-label': 'Día siguiente', onclick: () => go(1) }, icon('delante')), h('button', { 'aria-label': 'Ajustes', onclick: () => { location.hash = '#ajustes'; } }, icon('ajustes'))];
-  const head = photoHead(next ? PHOTO[next.type] ?? 'h-descanso' : 'h-descanso', [
-    h('p', { class: 'dia' }, isToday ? `${p.dayName}, ${longDate(st.date)}` : [`${p.dayName}, ${longDate(st.date)} `, h('button', { class: 'enlace', onclick: () => { st.date = d.today; app.render(); } }, 'Volver a hoy')]),
-    next ? [h('h1', { class: 'hora' }, next.start), h('p', { class: 'que' }, title)] : [h('h1', {}, 'Día hecho'), h('p', { class: 'que' }, 'Cena, descansa y duerme')],
-    h('p', { class: 'fase' }, p.week ? `Semana ${p.week}. ${p.phaseName}${p.deload ? ', descarga' : ''}` : 'Vista previa del plan')], { corner });
+  // Lo que se puede hacer con cada cosa del horario
+  const buttons = (i) => {
+    const s = dishOf(i), logged = d.activities.filter((a) => a.kind === i.type), log = (t, cls = 'principal') => h('button', { class: cls, onclick: () => openLog(i) }, t);
+    if (s) return [s.state !== 'hecho' && s.dish && st.date <= d.today ? h('button', { class: 'principal', onclick: () => act(() => { c().eatPlanned(st.date, s.key); }, 'Apuntado', () => c().clearMeal(st.date, s.key)) }, 'Me lo he comido') : null, h('button', { onclick: () => goTo('#comida', s.dish && s.state !== 'hecho' ? { food: { view: 'plato', meal: s.key } } : { food: { view: 'dia' } }) }, s.state === 'hecho' ? 'Ver lo que comiste' : s.dish ? 'Ver el plato' : 'Ver el menú')];
+    if (logged.length) return logged.map((a) => h('p', { class: 'ya' }, h('span', {}, `${a.minutes} min${a.rpe ? `, esfuerzo ${a.rpe} de 10` : ''}`), h('button', { class: 'enlace', onclick: () => act(() => c().removeActivity(a.id), 'Borrado') }, 'Borrar')));
+    if (st.date > d.today) return null;
+    if (i.type === 'gimnasio') return h('button', { class: 'principal', onclick: () => goTo('#gimnasio', { day: null }) }, d.workout ? 'Volver al entreno' : 'Ir al gimnasio');
+    if (i.type === 'boxeo') return [h('button', { class: 'principal', onclick: () => openRounds(i.label) }, 'Cronómetro'), log('Apuntar', '')];
+    return LOG_KIND[i.type] ? log(i.type === 'partido' ? 'Apuntar el partido' : 'Apuntar') : null;
+  };
 
-  const action = d.workout ? h('button', { class: 'principal ancho grande', onclick: () => { location.hash = '#gimnasio'; } }, 'Volver al entreno')
-    : !next ? null : next.type === 'gimnasio' ? h('button', { class: 'principal ancho grande', onclick: () => { st.day = null; location.hash = '#gimnasio'; } }, 'Ir al gimnasio')
-      : next.type === 'boxeo' ? h('div', { class: 'par' }, h('button', { class: 'principal', onclick: () => openRounds(next.label) }, 'Cronómetro'), h('button', { onclick: () => openLog(next) }, 'Apuntar'))
-        : h('button', { class: 'principal ancho grande', onclick: () => openLog(next) }, next.type === 'partido' ? 'Apuntar el partido' : 'Apuntar cuando acabes');
+  // Portada
+  const photo = h('div', { class: 'portada-foto' }), text = h('div', { class: 'portada-texto' }), actions = h('div', { class: 'acciones-hoy' }); let shown = null;
+  const paint = (i) => {
+    const src = i?.look.photo ?? 'h-descanso', nodes = i ? [buttons(i)].flat().filter(Boolean) : [];
+    if (src !== shown) { const old = [...photo.children]; photo.append(h('img', { class: shown ? 'entra' : null, src: `fotos/${src}.avif`, alt: '', width: 1170, height: 1230, decoding: 'async' })); if (old.length) setTimeout(() => old.forEach((x) => x.remove()), 400); shown = src; }
+    text.replaceChildren(h('p', { class: 'dia' }, `${p.dayName}, ${longDate(st.date)}${p.week === 0 ? '. Vista previa' : ''}`, isToday ? null : [' ', h('button', { class: 'enlace', onclick: () => go(d.today) }, 'Volver a hoy')]), ...(i ? [h('h1', { class: 'hora' }, i.start), h('p', { class: 'que' }, title(i)), h('p', { class: 'fase' }, detail(i))] : [h('h1', {}, past ? 'Ese día' : 'Día hecho'), h('p', { class: 'que' }, past ? 'Sin nada en el horario' : 'Cena, descansa y duerme')]));
+    actions.replaceChildren(...(d.log.unwell ? [] : d.workout && i?.type !== 'gimnasio' ? [h('button', { class: 'principal', onclick: () => goTo('#gimnasio') }, 'Volver al entreno')] : nodes)); actions.hidden = !actions.children.length;
+  };
+  const start = day.all.find((i) => i.key === st.pick) ?? first; paint(start);
+  const head = h('header', { class: 'portada viva' }, photo, h('div', { class: 'esquina' }, h('button', { 'aria-label': 'Ajustes', onclick: () => goTo('#ajustes') }, icon('ajustes'))), text);
 
-  const due = isToday && d.weigh.today && d.weigh.weight == null && d.weigh.morning, dish = (type) => d.menu.slots.find((s) => s.key === type);
-  show(head, due ? h('section', { class: 'toca-peso' }, h('h2', {}, 'Toca pesarte'), quick('weight', 'Antes de beber o desayunar', null, 'kg', d.weigh.extra ? 'Esta semana te faltan pesadas. Con 3 ya sale tu media.' : 'Después del baño y con poca ropa, siempre igual.')) : null, d.log.unwell ? null : action, unwellBox(d), isToday && d.kcalProposal ? kcalCard(d.kcalProposal) : null, feelingBlock(d),
-    p.notes.map((n) => h('p', { class: 'nota' }, n)),
-    h('button', { class: 'resto', onclick: () => { location.hash = '#comida'; } }, h('span', {}, h('b', {}, fmtInt(Math.abs(d.food.left.kcal))), d.food.left.kcal < 0 ? 'kcal por encima' : 'kcal te quedan'), h('span', {}, h('b', {}, `${d.food.left.protein} g`), d.food.left.protein ? 'de proteína por comer' : 'proteína cumplida'), icon('delante')),
-    isToday && d.menu.home < 3 ? h('button', { class: 'ancho con-flecha', onclick: () => { st.food = { view: 'lista' }; location.hash = '#comida'; } }, 'Enséñame qué tienes en casa y te hago el menú', icon('delante')) : null,
-    isToday ? waterBlock(d.water, d.weigh) : null,
-    d.reviewReady ? h('button', { class: 'ancho con-flecha', onclick: () => { st.prog = 'semana'; location.hash = '#progreso'; } }, 'Revisar mi semana pasada', icon('delante')) : null,
-    h('section', {}, h('h2', {}, 'Horario'), h('ol', { class: 'horario' }, p.items.map((i) => {
-      const can = LOG_KIND[i.type] && !i.removed, done = can && doneKinds.has(i.type);
-      return h('li', { class: [i.removed ? 'quitado' : '', i === nowItem ? 'ahora' : '', ACTIVE.includes(i.type) ? 'fuerte' : ''].join(' ') }, h('span', { class: 'h' }, i.start ?? ''), h('div', {}, h('span', { class: 'que' }, i.label), dish(i.type) && !i.removed ? mealLine(dish(i.type)) : null, i.end ? h('span', { class: 'apagado' }, ` hasta las ${i.end}`) : null, i.reason ? h('span', { class: 'apagado bloque' }, i.reason) : null, i === nowItem ? h('span', { class: 'etiqueta' }, 'Ahora') : null),
-        can ? h('button', { class: 'apuntar', 'aria-label': `Apuntar ${i.label}`, onclick: () => openLog(i) }, done ? icon('hecho') : 'Apuntar') : null);
-    }))),
-    d.activities.length ? h('section', {}, h('h2', {}, 'Hecho'), h('ul', { class: 'series' }, d.activities.map((a) => h('li', {}, h('span', {}, h('strong', {}, a.name), `, ${a.minutes} min`), h('span', { class: 'apagado' }, a.rpe ? `esfuerzo ${a.rpe}` : ''), h('button', { class: 'quitar', 'aria-label': `Borrar ${a.name}`, onclick: () => { if (confirm(`¿Borrar ${a.name.toLowerCase()} de hoy?`)) act(() => c().removeActivity(a.id)); } }, icon('quitar')))))) : null,
-    h('section', {}, h('h2', {}, 'Para apuntar'), due ? null : quick('weight', 'Peso en ayunas', d.log.weight, 'kg', weighHelp(d, isToday)), quick('steps', 'Pasos', d.log.steps, 'pasos', d.steps.average == null ? `La meta es una media de ${fmtInt(d.steps.goal)} a la semana, no cada día.` : `Esta semana llevas ${fmtInt(d.steps.average)} de media. La meta es ${fmtInt(d.steps.goal)}.`)),
-    seasonBlock(d), fatigueBlock(d), backupNote(d));
+  const due = isToday && d.weigh.today && d.weigh.weight == null && d.weigh.morning, soft = d.feeling.level === 'suave' && !d.log.unwell, off = p.items.filter((i) => i.removed), any = p.items.filter((i) => !i.start && !i.removed);
+  const info = (i) => { const s = dishOf(i), ok = s ? s.state === 'hecho' : done.has(i.type), b = [buttons(i)].flat().filter(Boolean); return { title: i.look.group === 'deporte' && i.type === 'gimnasio' && p.gym ? p.gym.title : s?.dish && s.state !== 'hecho' ? s.dish.name : i.label, sub: s ? (s.dish && s.state !== 'hecho' ? i.label : detail(i)) : i.look.group === 'deporte' ? `${i.type === 'gimnasio' ? 'Gimnasio, ' : ''}${detail(i).replace(/^Hecho$/, 'hecho')}` : i.end ? `Hasta las ${i.end}` : null, value: s?.state === 'pendiente' && s.dish ? `${fmtInt(s.dish.total.kcal)} kcal` : null, done: ok, more: b.length ? () => h('div', { class: 'acciones' }, b) : null }; };
+
+  show(head, day.all.length ? skyline(day.all, { now, start, onPick: (i) => { st.pick = i.key; paint(i); } }) : null, actions,
+    p.week === 0 && isToday ? h('p', { class: 'apagado peq' }, p.notes[0]) : null,
+    unwellBox(d), due ? h('section', { class: 'toca-peso' }, h('h2', {}, 'Toca pesarte'), quick('weight', 'Antes de beber o desayunar', null, 'kg', d.weigh.extra ? 'Esta semana te faltan pesadas. Con 3 ya sale tu media.' : 'Después del baño y con poca ropa, siempre igual.')) : null, isToday && d.kcalProposal ? kcalCard(d.kcalProposal) : null,
+    soft ? h('div', { class: 'nota' }, `${d.feeling.reasons.join('. ')}. Hoy tiene sentido ir más suave. `, h('a', { href: '#evidencia/sensaciones' }, 'En qué se basa'), p.gym && !d.log.light ? h('button', { class: 'ancho', onclick: () => act(() => c().saveLog(st.date, { light: true }), 'Hoy, una serie menos') }, 'Entrenar suave hoy') : null, d.log.light ? h('p', {}, 'Modo suave puesto: una serie menos.') : null) : null,
+    st.date <= d.today ? h('div', { class: 'piezas' }, foodTile(d, isToday), waterTile(d.water, isToday), balanceTile(d.balance), stepsTile(d.steps, isToday)) : null,
+    isToday && d.menu.home < 3 ? h('button', { class: 'ancho con-flecha', onclick: () => goTo('#comida', { food: { view: 'lista' } }) }, 'Enséñame qué tienes en casa y te hago el menú', icon('delante')) : null,
+    d.reviewReady ? h('button', { class: 'ancho con-flecha', onclick: () => goTo('#progreso', { prog: 'semana' }) }, 'Revisar mi semana pasada', icon('delante')) : null,
+    h('section', { class: 'tu-dia' }, h('h2', {}, isToday ? 'Tu día' : p.dayName), weekStrip(c().week(st.date), st.date, go), (p.week ? p.notes : []).map((n) => h('p', { class: 'nota' }, n)), any.length ? h('p', { class: 'apagado cuando-sea' }, `A cualquier hora: ${any.map((i) => i.label.toLowerCase()).join(', ')}.`) : null, timeline(day.top, { now, info }),
+      off.length ? h('p', { class: 'apagado peq' }, `Hoy no toca ${off.map((i) => i.label.toLowerCase()).join(' ni ')}. ${off[0].reason}.`) : null, h('a', { class: 'peq', href: '#ajustes/horario' }, 'Cambiar mi horario')),
+    h('div', { class: 'dobleces' }, st.date <= d.today ? [feelingFold(d, isToday), doneFold(d), due ? null : weightFold(d, isToday)] : null, fatigueFold(d), seasonFold(d)), backupNote(d));
   if (isToday) keepStocked(d.menu);
 }
 
-// Qué toca comer, dentro del horario
-const mealLine = (s) => { const t = s.state === 'hecho' ? 'Hecho' : s.state === 'saltada' ? 'Hoy te la saltas' : s.dish ? `${s.dish.name}, ${fmtInt(s.dish.total.kcal)} kcal` : null; return t ? h('a', { class: 'que-comer', href: '#comida' }, t) : null; };
+const foodTile = (d, isToday) => { const f = d.food, over = f.left.kcal < 0; return h('div', { class: 'pieza p-comida' }, h('img', { src: 'fotos/h-comida.avif', alt: '', width: 1170, height: 1230 }), h('a', { class: 'cubre', href: '#comida' }, h('b', {}, fmtInt(isToday ? Math.abs(f.left.kcal) : f.total.kcal)), h('span', {}, isToday ? (over ? 'kcal por encima' : 'kcal te quedan') : 'kcal comidas'), h('i', { class: 'raya-pieza' }, h('i', { style: `width:${Math.min(100, (f.total.kcal / f.targets.kcal) * 100)}%` })))); };
 const dayOf = (iso) => dateText(iso, { weekday: 'long' });
 function weighHelp(d, isToday) {
   const w = d.weigh; if (w.note) return [w.note, ' ', h('a', { href: '#evidencia/agua_noche' }, 'Por qué cambia')];
@@ -61,45 +69,37 @@ function quick(key, label, value, unit, help) {
   const input = numInput(`d-${key}`, value, () => {});
   return h('form', { class: 'rapido', onsubmit: (e) => { e.preventDefault(); const v = parseNum(input.value); if (Number.isNaN(v)) return toast('Escribe un número', true); input.blur(); act(() => c().saveLog(app.state.date, { [key]: v }), 'Guardado'); } }, field(`d-${key}`, label, input, unit), h('button', { type: 'submit' }, 'Guardar'), h('p', { class: 'apagado peq' }, help));
 }
+const weightFold = (d, isToday) => fold('peso', 'Tu peso', d.log.weight != null ? `${fmt(d.log.weight)} kg` : 'Sin apuntar', () => quick('weight', 'En ayunas', d.log.weight, 'kg', weighHelp(d, isToday)));
+// Lo que ya he hecho, con lo que he gastado en cada cosa
+const doneFold = (d) => { if (!d.activities.length) return null; const k = d.activities.map((a) => c().activityKcal(app.state.date, a)), sum = k.reduce((a, b) => a + b, 0); return fold('hecho', 'Lo que has hecho', `${plural(d.activities.length, 'cosa', 'cosas')}, ${fmtInt(sum)} kcal`, () => table(['Actividad', 'Min', 'Esfuerzo', 'kcal', ''], d.activities.map((a, i) => [a.name, a.minutes, a.rpe ?? '–', fmtInt(k[i]), h('button', { class: 'quitar', 'aria-label': `Borrar ${a.name}`, onclick: () => act(() => c().removeActivity(a.id), 'Borrado') }, icon('quitar'))]))); };
 
-// ---------- Cómo estás ----------
-function feelingBlock(d) {
-  const st = app.state, l = d.log, filled = l.energy != null || l.sleep_h != null || l.soreness != null, f = d.feeling;
-  if (l.unwell) return null;
-  if (filled && !st.feel) {
-    const text = f.level === 'suave' ? `${f.reasons.join('. ')}. Hoy tiene sentido ir más suave.` : f.reasons.length ? `${f.reasons.join('. ')}, pero lo demás está bien: entrena según lo previsto.` : 'Estás para entrenar según lo previsto.';
-    return h('section', { class: 'estado' }, h('h2', {}, 'Cómo estás'), h('p', { class: 'datos-estado' }, [l.sleep_h != null && ['Sueño', `${fmt(l.sleep_h)} h`], l.energy != null && ['Energía', `${l.energy} de 5`], l.soreness != null && ['Agujetas', `${l.soreness} de 5`]].filter(Boolean).map(([k, v]) => h('span', {}, h('b', {}, v), k))),
-      h('p', {}, text, ' ', h('a', { href: '#evidencia/sensaciones' }, 'En qué se basa')),
-      d.plan.gym && f.level === 'suave' && !l.light ? h('button', { class: 'ancho', onclick: () => act(() => c().saveLog(st.date, { light: true }), 'Hoy, una serie menos') }, 'Entrenar suave hoy') : null, l.light ? h('p', { class: 'nota' }, 'Modo suave puesto: una serie menos y una repetición más en reserva.') : null,
-      h('button', { class: 'enlace', onclick: () => { st.feel = { sleep_h: l.sleep_h, energy: l.energy, soreness: l.soreness, note: l.note }; app.render(); } }, 'Cambiar'));
-  }
-  const v = st.feel ??= { sleep_h: null, energy: null, soreness: null, note: null }, scale = (a, b) => [1, 2, 3, 4, 5].map((n) => [n, n === 1 ? [h('b', {}, 1), h('small', {}, a)] : n === 5 ? [h('b', {}, 5), h('small', {}, b)] : h('b', {}, n)]);
-  return h('section', { class: 'estado' }, h('h2', {}, '¿Cómo estás hoy?'),
-    h('p', { class: 'rotulo' }, 'Energía'), choices(scale('nada', 'a tope'), v.energy, (x) => { v.energy = x; }, { label: 'Energía', cls: 'cinco' }),
-    h('p', { class: 'rotulo' }, 'Agujetas'), choices(scale('ninguna', 'muchas'), v.soreness, (x) => { v.soreness = x; }, { label: 'Agujetas', cls: 'cinco' }),
-    stepper('Horas que has dormido', v.sleep_h, 0.5, 0, (x) => { v.sleep_h = x; }, { from: 7.5 }),
-    h('button', { class: 'ancho', onclick: () => { if (v.energy == null && v.soreness == null) return toast('Marca al menos la energía o las agujetas', true); act(() => { c().saveLog(st.date, { energy: v.energy, soreness: v.soreness, sleep_h: v.sleep_h }); st.feel = null; }, 'Apuntado'); } }, 'Guardar cómo estoy'));
+// ---------- Cómo estás: se guarda al tocar ----------
+function feelingFold(d, isToday) {
+  const l = d.log; if (l.unwell) return null; const st = app.state, save = (b) => { st.open.estado = true; act(() => c().saveLog(st.date, b)); }, filled = l.energy != null || l.sleep_h != null || l.soreness != null;
+  const bars = (key, label, lo, hi) => h('div', { class: 'escala' }, h('span', { class: 'rotulo' }, label), h('div', { class: `barras-5 ${key}`, role: 'group', 'aria-label': label }, [1, 2, 3, 4, 5].map((n) => h('button', { 'aria-pressed': String(l[key] === n), 'aria-label': `${n} de 5`, onclick: () => save({ [key]: l[key] === n ? null : n }) }, h('i', { class: l[key] >= n ? 'lleno' : null, style: `height:${24 + n * 15.2}%` })))), h('span', { class: 'extremos' }, h('span', {}, lo), h('span', {}, hi)));
+  const hours = h('output', {}, l.sleep_h != null ? `${fmt(l.sleep_h)} h` : 'Sin apuntar');
+  return fold('estado', 'Cómo estás', filled ? [l.energy != null && `Energía ${l.energy}`, l.sleep_h != null && `${fmt(l.sleep_h)} h de sueño`].filter(Boolean).join(', ') || `Agujetas ${l.soreness}` : 'Toca para decírmelo', () => [bars('energy', 'Energía', 'Nada', 'A tope'), bars('soreness', 'Agujetas', 'Ninguna', 'Muchas'),
+    h('div', { class: 'escala' }, h('label', { class: 'rotulo', for: 'sueno' }, 'Has dormido ', hours), h('input', { type: 'range', id: 'sueno', min: 3, max: 12, step: 0.5, value: l.sleep_h ?? 7.5, oninput: (e) => { hours.textContent = `${fmt(Number(e.target.value))} h`; }, onchange: (e) => save({ sleep_h: Number(e.target.value) }) })),
+    filled && d.feeling.level !== 'suave' ? h('p', {}, d.feeling.reasons.length ? `${d.feeling.reasons.join('. ')}, pero lo demás está bien: entrena según lo previsto.` : 'Estás para entrenar según lo previsto.') : null, h('button', { class: 'ancho borde', onclick: () => act(() => c().saveLog(st.date, { unwell: true })) }, 'Tengo dolor o estoy agotado')], { open: isToday && !filled });
 }
 function unwellBox(d) {
   if (!d.log.unwell) return null;
   return h('div', { class: 'aviso', role: 'alert' }, h('strong', {}, 'Para aquí. '), 'Con dolor, agotamiento o comiendo muy poco, hoy no entrenes. Consulta a un médico o fisioterapeuta; si es por la comida, a un dietista-nutricionista.', h('button', { onclick: () => act(() => c().saveLog(app.state.date, { unwell: false })) }, 'Ya no me pasa'));
 }
-
-function fatigueBlock(d) {
-  const NAMES = { cinta: 'cinta', boxeo: 'boxeo', gimnasio: 'gimnasio' }, dayName = { miercoles: 'miércoles' };
+function fatigueFold(d) {
+  if (!d.cuts.length) return null; const NAMES = { cinta: 'cinta', boxeo: 'boxeo', gimnasio: 'gimnasio' }, dayName = { miercoles: 'miércoles' };
   const text = ['Normal', ...d.cuts.map((x, i) => (i ? 'Además, sin ' : 'Sin ') + `${NAMES[x.tipo] ?? x.tipo}${x.dia ? ` del ${dayName[x.dia] ?? x.dia}` : ''}`)];
-  return h('section', {}, d.cuts.length ? [h('h2', {}, '¿Vas cargado esta semana?'), h('p', { class: 'apagado' }, 'Recorta en este orden. Se nota en el horario de toda la semana.'), h('div', { class: 'niveles', role: 'group' }, text.map((t, i) => h('button', { 'aria-pressed': String(d.fatigueLevel === i), onclick: () => act(() => c().setFatigue(app.state.date, i)) }, t)))] : null,
-    d.log.unwell ? null : h('button', { class: 'ancho borde', onclick: () => act(() => c().saveLog(app.state.date, { unwell: true })) }, 'Tengo dolor o estoy agotado'));
+  return fold('carga', '¿Vas cargado esta semana?', d.fatigueLevel ? text[d.fatigueLevel] : 'Normal', () => [h('p', { class: 'apagado' }, 'Recorta en este orden. Se nota en el horario de toda la semana.'), h('div', { class: 'niveles', role: 'group' }, text.map((t, i) => h('button', { 'aria-pressed': String(d.fatigueLevel === i), onclick: () => act(() => c().setFatigue(app.state.date, i)) }, t)))]);
 }
-function seasonBlock(d) {
+function seasonFold(d) {
   const kinds = [...new Map(d.season.map((w) => [w.phase, w.phaseName])).entries()].filter(([, n]) => n !== 'Vista previa');
-  return h('section', {}, h('h2', {}, 'Tu temporada'), h('div', { class: 'tira', role: 'img', 'aria-label': `Semana ${d.plan.week} de ${d.season.length}` }, d.season.map((w) => h('i', { class: `f${kinds.findIndex(([k]) => k === w.phase)}${w.deload ? ' baja' : ''}${w.week === d.plan.week ? ' actual' : ''}${w.week < d.plan.week ? ' pasada' : ''}` }))),
-    h('div', { class: 'leyenda' }, kinds.map(([, n], i) => h('span', {}, h('i', { class: `f${i}` }), n)), d.season.some((w) => w.deload) ? h('span', {}, h('i', { class: 'baja' }), 'Descarga') : null));
+  return fold('temporada', 'Tu temporada', d.plan.week ? `Semana ${d.plan.week}, ${d.plan.phaseName.toLowerCase()}${d.plan.deload ? ' (descarga)' : ''}` : 'Vista previa', () => [h('div', { class: 'tira', role: 'img', 'aria-label': `Semana ${d.plan.week} de ${d.season.length}` }, d.season.map((w) => h('i', { class: `f${kinds.findIndex(([k]) => k === w.phase)}${w.deload ? ' baja' : ''}${w.week === d.plan.week ? ' actual' : ''}${w.week < d.plan.week ? ' pasada' : ''}` }))),
+    h('div', { class: 'leyenda' }, kinds.map(([, n], i) => h('span', {}, h('i', { class: `f${i}` }), n)), d.season.some((w) => w.deload) ? h('span', {}, h('i', { class: 'baja' }), 'Descarga') : null)]);
 }
 function backupNote(d) {
   const days = d.lastBackup ? Math.round((Date.parse(d.today) - Date.parse(d.lastBackup)) / 86400000) : null;
   if (!d.hasData || (days !== null && days < 14)) return null;
-  return h('button', { class: 'ancho con-flecha', onclick: () => { location.hash = '#ajustes/copia'; } }, days === null ? 'Aún no tienes copia de tus datos' : `Tu última copia es de hace ${days} días`, icon('delante'));
+  return h('button', { class: 'ancho con-flecha', onclick: () => goTo('#ajustes/copia') }, days === null ? 'Aún no tienes copia de tus datos' : `Tu última copia es de hace ${days} días`, icon('delante'));
 }
 
 // ---------- Apuntar una actividad ----------
@@ -108,8 +108,9 @@ function openLog(i) {
   app.state.log = { kind: LOG_KIND[i.type] ?? 'otro', label: i.label, minutes: len, rpe: null, note: '' }; app.render(); scrollTo(0, 0);
 }
 function viewActivity(v) {
-  const st = app.state, close = () => { st.log = null; app.render(); scrollTo(0, 0); };
-  show(backHead(v.label, close), h('p', { class: 'apagado' }, st.date === c().today() ? 'Se apunta en hoy.' : `Se apunta en el ${longDate(st.date)}.`), stepper(v.kind === 'partido' ? 'Minutos que has jugado' : 'Minutos', v.minutes, 5, 1, (x) => { v.minutes = x; }), h('h2', {}, '¿Cómo de duro ha sido?'), effortPicker(v.rpe, (x) => { v.rpe = x; }),
+  const st = app.state, close = () => { st.log = null; app.render(); scrollTo(0, 0); }, spent = h('p', { class: 'gasto-vivo', role: 'status' }), inSteps = v.kind === 'cinta' && c().steps(st.date).day != null;
+  const count = () => spent.replaceChildren(...(inSteps ? ['Lo que gastas en la cinta ya va contado en tus pasos.'] : v.minutes > 0 ? [h('b', {}, fmtInt(Math.round(c().activityKcal(st.date, v) / 10) * 10)), ' kcal, más o menos. ', h('a', { href: '#evidencia/gasto_deporte' }, 'De dónde sale')] : [])); count();
+  show(backHead(v.label, close), h('p', { class: 'apagado' }, st.date === c().today() ? 'Se apunta en hoy.' : `Se apunta en el ${longDate(st.date)}.`), stepper(v.kind === 'partido' ? 'Minutos que has jugado' : 'Minutos', v.minutes, 5, 1, (x) => { v.minutes = x; count(); }), h('h2', {}, '¿Cómo de duro ha sido?'), effortPicker(v.rpe, (x) => { v.rpe = x; count(); }), spent,
     field('nota-act', 'Nota (opcional)', h('input', { type: 'text', id: 'nota-act', maxlength: 300, oninput: (e) => { v.note = e.target.value; } })),
     h('button', { class: 'principal ancho grande', onclick: () => attempt(() => { c().addActivity({ date: st.date, kind: v.kind, minutes: v.minutes, rpe: v.rpe, note: v.note }); toast('Apuntado'); close(); }) }, 'Apuntar'));
 }

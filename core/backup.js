@@ -1,8 +1,8 @@
 // Copia de todos los datos en un archivo, y cómo recuperarla. No lleva el PIN ni la clave.
 import { AppError, toBase64, fromBase64 } from './util.js';
-import { SCHEMA } from './db.js';
+import { SCHEMA, adapt } from './db.js';
 
-export const TABLES = ['settings', 'daily_log', 'activities', 'workouts', 'fatigue', 'exercise_settings', 'goals', 'sets', 'foods', 'meal_entries', 'recipes', 'menu', 'dish_log', 'water', 'machines', 'exercise_machines', 'measurements', 'kcal_changes', 'reviews', 'notes', 'messages'];
+export const TABLES = ['settings', 'daily_log', 'activities', 'workouts', 'fatigue', 'exercise_settings', 'goals', 'sets', 'foods', 'meal_entries', 'recipes', 'menu', 'dish_log', 'water', 'machines', 'exercise_machines', 'measurements', 'kcal_changes', 'reviews', 'notes', 'chats', 'messages'];
 
 export function exportData(db, now = new Date()) {
   const data = {};
@@ -25,5 +25,6 @@ export function importData(db, copy) {
       count += 1;
     }
   }
+  adapt(db, copy.version ?? 1); // una copia de antes puede no traer todo lo de ahora
   return count;
 }

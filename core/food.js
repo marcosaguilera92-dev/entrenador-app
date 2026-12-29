@@ -46,14 +46,14 @@ function readFood(b) {
     kcal: num(b.kcal, { min: 0, max: 900, name: 'Kcal por 100' }), protein: num(b.protein, { min: 0, max: 100, name: 'Proteína' }),
     carbs: num(b.carbs, { min: 0, max: 100, name: 'Hidratos' }), fat: num(b.fat, { min: 0, max: 100, name: 'Grasa' }),
     serving_g: num(b.serving_g, { min: 0, max: 5000, name: 'Ración' }) || null, package_g: num(b.package_g, { min: 0, max: 50000, name: 'Envase' }) || null,
-    estimated: b.estimated ? 1 : 0, pantry: b.pantry && !b.outside ? 1 : 0, outside: b.outside ? 1 : 0,
+    estimated: b.estimated ? 1 : 0, pantry: b.pantry && !b.outside ? 1 : 0, outside: b.outside ? 1 : 0, auto: b.auto && !b.pantry ? 1 : 0,
   };
   if (f.kcal === null) throw new AppError('Faltan las kcal por 100');
   if (f.protein === null) throw new AppError('Falta la proteína por 100');
   return f;
 }
-const insertFood = (db, f) => Number(db.prepare(`INSERT INTO foods (name, brand, unit, kcal, protein, carbs, fat, serving_g, package_g, estimated, pantry, outside)
-  VALUES (:name, :brand, :unit, :kcal, :protein, :carbs, :fat, :serving_g, :package_g, :estimated, :pantry, :outside)`).run(f).lastInsertRowid);
+const insertFood = (db, f) => Number(db.prepare(`INSERT INTO foods (name, brand, unit, kcal, protein, carbs, fat, serving_g, package_g, estimated, pantry, outside, auto)
+  VALUES (:name, :brand, :unit, :kcal, :protein, :carbs, :fat, :serving_g, :package_g, :estimated, :pantry, :outside, :auto)`).run(f).lastInsertRowid);
 
 // Convierte lo que manda la pantalla en una línea del registro. Los números de un alimento
 // guardado salen siempre de la base de datos, no de lo que diga la pantalla.
@@ -67,7 +67,7 @@ function readEntry(db, it) {
   const name = text(it.name, 'Nombre');
   if (it.per100) { // estimado por la IA
     if (grams === null) throw new AppError(`Faltan los gramos de ${name}`);
-    const food = readFood({ ...it.per100, name, estimated: true, outside: it.outside, serving_g: it.outside ? grams : null });
+    const food = readFood({ ...it.per100, name, estimated: true, auto: true, outside: it.outside, serving_g: it.outside ? grams : null });
     const food_id = it.remember ? insertFood(db, food) : null;
     return { food_id, name, grams, unit: 'g', ...portion(food, grams), estimated: 1 };
   }
@@ -86,10 +86,11 @@ export function updateFood(db, id, b) {
   db.prepare(`UPDATE foods SET name = :name, brand = :brand, unit = :unit, kcal = :kcal, protein = :protein, carbs = :carbs, fat = :fat,
     serving_g = :serving_g, package_g = :package_g, estimated = :estimated, pantry = :pantry, outside = :outside WHERE id = :id`).run({ ...readFood(b), id: getFood(db, id).id });
 }
-export const removeFood = (db, id) => { db.prepare('UPDATE foods SET deleted = 1, pantry = 0 WHERE id = ?').run(getFood(db, id).id); }; // lo ya comido no cambia
+// Lo ya comido no cambia. Si nunca lo he comido, no queda nada
+export const removeFood = (db, id) => { const f = getFood(db, id); db.prepare('UPDATE foods SET deleted = 1, pantry = 0 WHERE id = ?').run(f.id); forgetFood(db, f.id); };
 // Me gusta (1), no me gusta (-1) o nada (0)
 export const likeFood = (db, id, liked) => { db.prepare('UPDATE foods SET liked = ? WHERE id = ?').run(Math.sign(Number(liked) || 0), getFood(db, id).id); };
-export const setPantry = (db, id, on) => { db.prepare('UPDATE foods SET pantry = ? WHERE id = ?').run(on ? 1 : 0, getFood(db, id).id); };
+export const setPantry = (db, id, on) => { db.prepare('UPDATE foods SET pantry = :on, auto = CASE WHEN :on THEN 0 ELSE auto END WHERE id = :id').run({ on: on ? 1 : 0, id: getFood(db, id).id }); }; // lo que tengo en casa ya no es de paso
 
 export function foodDay(db, date) {
   const entries = entriesOf(db, date);
@@ -109,12 +110,15 @@ export function resizeEntry(db, id, b) {
   const [kcal, protein, carbs, fat] = MACROS.map((n) => (e[n] == null ? null : round((e[n] * grams) / e.grams, 1)));
   db.prepare('UPDATE meal_entries SET grams = ?, kcal = ?, protein = ?, carbs = ?, fat = ? WHERE id = ?').run(grams, kcal, protein, carbs, fat, e.id);
 }
-// Borra del todo un alimento que se guardó solo, si ya no lo usa nada
-export const forgetFood = (db, id) => { if (!db.prepare('SELECT 1 x FROM meal_entries WHERE food_id = ?').get(id)) db.prepare('DELETE FROM foods WHERE id = ?').run(id); };
-// Quitar algo comido lo borra entero: también lo de fuera que se guardó con ello, y deja de contar como plato comido
+// Borra del todo un alimento, si no lo usa nada: ni lo comido ni un plato
+const inDish = (db, id) => db.prepare('SELECT items FROM recipes').all().some((r) => JSON.parse(r.items).some((i) => i.food_id === id));
+export const forgetFood = (db, id) => { if (!db.prepare('SELECT 1 x FROM meal_entries WHERE food_id = ?').get(id) && !inDish(db, id)) db.prepare('DELETE FROM foods WHERE id = ?').run(id); };
+// Estimados que ni he comido ni tengo en casa: restos de algo que se borró
+export const leftovers = (db) => db.prepare('SELECT id, name FROM foods WHERE deleted = 0 AND estimated = 1 AND pantry = 0 AND liked = 0 AND id NOT IN (SELECT food_id FROM meal_entries WHERE food_id IS NOT NULL)').all().filter((f) => !inDish(db, f.id));
+// Quitar algo comido lo borra entero: también lo que se guardó con ello en mis alimentos, y deja de contar como plato comido
 export function removeEntry(db, id) {
   const e = entry(db, id); db.prepare('DELETE FROM meal_entries WHERE id = ?').run(e.id);
-  if (e.food_id && db.prepare('SELECT outside FROM foods WHERE id = ?').get(e.food_id)?.outside) forgetFood(db, e.food_id);
+  const f = e.food_id && db.prepare('SELECT * FROM foods WHERE id = ?').get(e.food_id); if (f && !f.liked && (f.auto || f.outside || f.deleted)) forgetFood(db, f.id);
   if (!db.prepare('SELECT 1 x FROM meal_entries WHERE date = ? AND meal = ?').get(e.date, e.meal)) db.prepare("DELETE FROM dish_log WHERE date = ? AND meal = ? AND what = 'comido'").run(e.date, e.meal);
 }
 

@@ -39,7 +39,7 @@ export function openDb(SQL, bytes) {
 
 // Cada paso se aplica una sola vez y en orden. Para cambiar tablas se añade uno al final;
 // los anteriores no se tocan: ya están aplicados en el móvil.
-const STEPS = [`
+export const STEPS = [`
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE daily_log (
   date TEXT PRIMARY KEY, weight REAL, steps INTEGER,
@@ -103,12 +103,37 @@ CREATE TABLE kcal_changes (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT N
 CREATE TABLE reviews (week_monday TEXT PRIMARY KEY, week INTEGER NOT NULL, source TEXT NOT NULL, alerts TEXT NOT NULL, body TEXT NOT NULL, facts TEXT NOT NULL);
 CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, kind TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, role TEXT NOT NULL, body TEXT NOT NULL, actions TEXT NOT NULL DEFAULT '[]', place TEXT);
+`,
+// 2: varios chats, y qué alimentos se guardaron solos al apuntar algo
+`
+CREATE TABLE chats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL DEFAULT 'chat',  -- 'comida': el de la pantalla Comida
+  title TEXT, titled INTEGER NOT NULL DEFAULT 0,         -- titled: el nombre lo he puesto yo
+  at INTEGER NOT NULL DEFAULT 0,                         -- último mensaje
+  cleared INTEGER NOT NULL DEFAULT 0,                    -- reiniciado hasta este mensaje: no se enseña, pero se recuerda
+  summary TEXT, summary_to INTEGER NOT NULL DEFAULT 0    -- de qué se ha hablado, y hasta qué mensaje
+);
+ALTER TABLE messages ADD COLUMN chat_id INTEGER;
+CREATE INDEX messages_by_chat ON messages (chat_id);
+ALTER TABLE foods ADD COLUMN auto INTEGER NOT NULL DEFAULT 0; -- se guardó solo al apuntarlo: si borro lo que comí, se va
 `];
+
+// Pone al día los datos de una versión anterior: al actualizar la app y al recuperar una copia antigua.
+// Se puede repetir sin que pase nada.
+export function adapt(db, from) {
+  if (from < 2) db.exec(`UPDATE foods SET auto = 1 WHERE outside = 1 OR (estimated = 1 AND pantry = 0 AND id IN (SELECT food_id FROM meal_entries));
+    DELETE FROM foods WHERE outside = 1 AND liked = 0 AND id NOT IN (SELECT food_id FROM meal_entries WHERE food_id IS NOT NULL);`);
+  db.exec(`INSERT INTO chats (kind, title, titled) SELECT 'comida', 'Comida', 1 WHERE NOT EXISTS (SELECT 1 FROM chats WHERE kind = 'comida');
+    INSERT INTO chats (title, at) SELECT 'Primera conversación', MAX(at) FROM messages WHERE chat_id IS NULL AND COALESCE(place, '') <> 'comida' HAVING COUNT(*) > 0;
+    UPDATE messages SET chat_id = (SELECT id FROM chats WHERE kind = 'comida') WHERE chat_id IS NULL AND place = 'comida';
+    UPDATE messages SET chat_id = (SELECT MAX(id) FROM chats WHERE kind = 'chat') WHERE chat_id IS NULL;
+    UPDATE chats SET at = COALESCE((SELECT MAX(at) FROM messages WHERE chat_id = chats.id), at);`);
+}
 
 export const SCHEMA = STEPS.length;
 function migrate(db) {
   const v = db.prepare('PRAGMA user_version').get().user_version;
-  for (let i = v; i < STEPS.length; i++) db.tx(() => { db.exec(STEPS[i]); db.exec(`PRAGMA user_version = ${i + 1}`); });
+  if (v < STEPS.length) db.tx(() => { for (let i = v; i < STEPS.length; i++) db.exec(STEPS[i]); adapt(db, v); db.exec(`PRAGMA user_version = ${STEPS.length}`); });
 }
 
 export function getSetting(db, key, fallback = null) {
