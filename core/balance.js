@@ -19,14 +19,14 @@ export function saveBody(db, b) {
 
 // Todo lo apuntado entre dos fechas, día a día
 function record(db, from, to) {
-  const b = bodyData(db), body = { height: b.height ?? 1.75, age: b.age ?? 25, sex: b.sex }, by = (sql) => { const m = new Map(); for (const r of db.prepare(sql).all(from, to)) m.set(r.date, r); return m; };
+  const beltApart = getSetting(db, 'belt_apart') === '1', b = bodyData(db), body = { height: b.height ?? 1.75, age: b.age ?? 25, sex: b.sex }, by = (sql) => { const m = new Map(); for (const r of db.prepare(sql).all(from, to)) m.set(r.date, r); return m; };
   const eaten = by('SELECT date, SUM(kcal) kcal, COUNT(DISTINCT meal) meals FROM meal_entries WHERE date BETWEEN ? AND ? GROUP BY date'), skipped = by('SELECT date, COUNT(*) n FROM menu WHERE date BETWEEN ? AND ? AND skipped = 1 GROUP BY date'), logs = by('SELECT date, steps, sleep_h, weight FROM daily_log WHERE date BETWEEN ? AND ?'), acts = new Map();
   for (const a of db.prepare('SELECT date, kind, minutes, rpe FROM activities WHERE date BETWEEN ? AND ? ORDER BY id').all(from, to)) acts.set(a.date, [...(acts.get(a.date) ?? []), { ...a, name: KINDS[a.kind] ?? a.kind }]);
   let weight = db.prepare('SELECT weight FROM daily_log WHERE weight IS NOT NULL AND date < ? ORDER BY date DESC LIMIT 1').get(from)?.weight ?? [...logs.values()].find((l) => l.weight != null)?.weight ?? getPlan(db).profile.peso_inicial_kg ?? 75;
   const known = [...logs.values()].filter((l) => l.steps != null).map((l) => l.steps), usual = known.length ? Math.round(known.reduce((x, y) => x + y, 0) / known.length) : GUESS;
   return Array.from({ length: daysBetween(from, to) + 1 }, (_, i) => {
     const date = addDays(from, i), l = logs.get(date), e = eaten.get(date), meals = e?.meals ?? 0; weight = l?.weight ?? weight;
-    return { date, body: { ...body, weight }, weight: l?.weight ?? null, sleep: l?.sleep_h ?? null, steps: l?.steps ?? usual, guessed: l?.steps == null, sports: acts.get(date) ?? [], intake: e?.kcal ?? 0, complete: meals >= 3 || (meals >= 2 && meals + (skipped.get(date)?.n ?? 0) >= 4) };
+    return { date, beltApart, body: { ...body, weight }, weight: l?.weight ?? null, sleep: l?.sleep_h ?? null, steps: l?.steps ?? usual, guessed: l?.steps == null, sports: acts.get(date) ?? [], intake: e?.kcal ?? 0, complete: meals >= 3 || (meals >= 2 && meals + (skipped.get(date)?.n ?? 0) >= 4) };
   });
 }
 

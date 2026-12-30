@@ -55,7 +55,7 @@ export function createCore({ db, ai, now = () => new Date(), onChange = () => {}
     // Cambios hechos en el móvil al horario o a la rutina
     plan: () => JSON.parse(getSetting(db, 'plan')),
     editPlan: write((json) => { readPlan(json); setSetting(db, 'plan', JSON.stringify(json)); }),
-    settings: () => { const p = ctx.getPlan(db); return { startDate: p.start, targets: ctx.getTargets(db), stage: ctx.getStage(db), stages: STAGES, model: getSetting(db, 'model', DEFAULT_MODEL), lastBackup: getSetting(db, 'last_backup'), sound: getSetting(db, 'sound', '1') === '1', weighDays: water.weighDays(db), waterBase: Number(getSetting(db, 'water_base', 2000)), body: bal.bodyData(db), askRir: getSetting(db, 'ask_rir', '0') === '1' }; },
+    settings: () => { const p = ctx.getPlan(db); return { startDate: p.start, targets: ctx.getTargets(db), stage: ctx.getStage(db), stages: STAGES, model: getSetting(db, 'model', DEFAULT_MODEL), lastBackup: getSetting(db, 'last_backup'), sound: getSetting(db, 'sound', '1') === '1', weighDays: water.weighDays(db), waterBase: Number(getSetting(db, 'water_base', 2000)), body: bal.bodyData(db), askRir: getSetting(db, 'ask_rir', '0') === '1', beltApart: getSetting(db, 'belt_apart', '0') === '1' }; },
     model: () => getSetting(db, 'model', DEFAULT_MODEL),
     saveSettings: write((b) => {
       if (b.startDate !== undefined) { if (weekday(isoDate(b.startDate, 'fecha de inicio')) !== 1) throw new AppError('El plan tiene que empezar en lunes'); setSetting(db, 'start_date', b.startDate); }
@@ -65,6 +65,7 @@ export function createCore({ db, ai, now = () => new Date(), onChange = () => {}
       if (b.model !== undefined) { const m = text(b.model, 'Modelo', { max: 60 }); if (!/^claude-[a-z0-9.-]+$/.test(m)) throw new AppError('Ese nombre de modelo no es válido'); setSetting(db, 'model', m); }
       if (b.sound !== undefined) setSetting(db, 'sound', b.sound ? '1' : '0');
       if (b.body !== undefined) bal.saveBody(db, b.body);
+      if (b.beltApart !== undefined) setSetting(db, 'belt_apart', b.beltApart ? '1' : '0');
       if (b.askRir !== undefined) setSetting(db, 'ask_rir', b.askRir ? '1' : '0');
       if (b.weighDays !== undefined) water.saveWeighDays(db, b.weighDays);
       if (b.waterBase !== undefined) setSetting(db, 'water_base', num(b.waterBase, { min: 1000, max: 3500, int: true, name: 'Agua', need: true }));

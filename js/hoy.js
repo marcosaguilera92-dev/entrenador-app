@@ -5,7 +5,7 @@ import { effortPicker } from './gimnasio.js';
 import { kcalCard } from './progreso.js';
 import { wakeAudio, beep, bell, keepAwake } from './timer.js';
 import { waterTile, stepsTile } from './agua.js';
-import { balanceTile } from './balance.js';
+import { balanceTile, phonePlace } from './balance.js';
 import { keepStocked } from './comida.js';
 import { timed, skyline, weekStrip, timeline, span } from './dia.js';
 import { clockMins as mins, clockText, minsOf } from '../core/rules/dates.js';
@@ -108,9 +108,9 @@ function openLog(i) {
   app.state.log = { kind: LOG_KIND[i.type] ?? 'otro', label: i.label, minutes: len, rpe: null, note: '' }; app.render(); scrollTo(0, 0);
 }
 function viewActivity(v) {
-  const st = app.state, close = () => { st.log = null; app.render(); scrollTo(0, 0); }, spent = h('p', { class: 'gasto-vivo', role: 'status' }), inSteps = v.kind === 'cinta' && c().steps(st.date).day != null;
-  const count = () => spent.replaceChildren(...(inSteps ? ['Lo que gastas en la cinta ya va contado en tus pasos.'] : v.minutes > 0 ? [h('b', {}, fmtInt(Math.round(c().activityKcal(st.date, v) / 10) * 10)), ' kcal, más o menos. ', h('a', { href: '#evidencia/gasto_deporte' }, 'De dónde sale')] : [])); count();
-  show(backHead(v.label, close), h('p', { class: 'apagado' }, st.date === c().today() ? 'Se apunta en hoy.' : `Se apunta en el ${longDate(st.date)}.`), stepper(v.kind === 'partido' ? 'Minutos que has jugado' : 'Minutos', v.minutes, 5, 1, (x) => { v.minutes = x; count(); }), h('h2', {}, '¿Cómo de duro ha sido?'), effortPicker(v.rpe, (x) => { v.rpe = x; count(); }), spent,
+  const st = app.state, close = () => { st.log = null; app.render(); scrollTo(0, 0); }, spent = h('p', { class: 'gasto-vivo', role: 'status' }), belt = v.kind === 'cinta', walked = belt && c().steps(st.date).day != null;
+  const count = () => spent.replaceChildren(...(walked && !c().settings().beltApart ? ['Lo que gastas en la cinta ya va contado en tus pasos.'] : v.minutes > 0 ? [h('b', {}, fmtInt(Math.round(c().activityKcal(st.date, v) / 10) * 10)), ' kcal, más o menos. ', h('a', { href: '#evidencia/gasto_deporte' }, 'De dónde sale')] : [])); count();
+  show(backHead(v.label, close), h('p', { class: 'apagado' }, st.date === c().today() ? 'Se apunta en hoy.' : `Se apunta en el ${longDate(st.date)}.`), stepper(v.kind === 'partido' ? 'Minutos que has jugado' : 'Minutos', v.minutes, 5, 1, (x) => { v.minutes = x; count(); }), belt ? phonePlace(count) : null, h('h2', {}, '¿Cómo de duro ha sido?'), effortPicker(v.rpe, (x) => { v.rpe = x; count(); }), spent,
     field('nota-act', 'Nota (opcional)', h('input', { type: 'text', id: 'nota-act', maxlength: 300, oninput: (e) => { v.note = e.target.value; } })),
     h('button', { class: 'principal ancho grande', onclick: () => attempt(() => { c().addActivity({ date: st.date, kind: v.kind, minutes: v.minutes, rpe: v.rpe, note: v.note }); toast('Apuntado'); close(); }) }, 'Apuntar'));
 }

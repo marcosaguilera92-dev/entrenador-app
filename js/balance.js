@@ -1,5 +1,5 @@
 // Balance: lo que gasto frente a lo que como, por día, semana y mes, y lo que dice la báscula.
-import { app, h, icon, toast, act, fmt, fmtInt, dateText, addDays, choices, field, numInput, table, fold, goTo } from './ui.js';
+import { app, h, toast, act, attempt, fmt, fmtInt, dateText, addDays, choices, field, numInput, table, fold, goTo } from './ui.js';
 import { balanceChart } from './grafica.js';
 import { KG } from '../core/rules/energy.js';
 
@@ -30,6 +30,9 @@ function askBody(b, need) {
     need.rest.length ? h('div', { class: 'par' }, need.rest.includes('height') ? field('b-alto', 'Altura', numInput('b-alto', null, (x) => { v.height = x > 3 ? x / 100 : x; }), 'cm') : null, need.rest.includes('age') ? field('b-edad', 'Edad', numInput('b-edad', null, (x) => { v.age = x; }), 'años') : null) : null,
     h('div', { class: 'par' }, [['h', 'Hombre'], ['m', 'Mujer']].map(([k, t]) => h('button', { onclick: () => act(() => c().saveSettings({ body: { ...v, sex: k } }), 'Guardado') }, t))));
 }
+
+// Si en la cinta no llevo el iPhone encima, esos pasos no los cuenta nadie: hay que sumarla aparte
+export const phonePlace = (then = () => {}) => h('div', { class: 'escala' }, h('span', { class: 'rotulo' }, 'En la cinta, ¿dónde va el iPhone?'), choices([[false, 'En el bolsillo'], [true, 'En la mesa']], c().settings().beltApart, (v) => attempt(() => { c().saveSettings({ beltApart: v }); then(); }), { label: 'Dónde va el iPhone', cls: 'dos' }), h('p', { class: 'apagado peq' }, 'En el bolsillo, tus pasos ya la cuentan. En la mesa, la sumo aparte. Me lo guardo para la próxima.'));
 
 // ---------- Un día ----------
 function dayPart(b) {
@@ -66,5 +69,5 @@ function partsFold(b) {
 const trustFold = (b) => fold('fiable', '¿Cuánto me puedo fiar?', b.fix.ready ? 'Corregido contigo' : 'Aún sin corregir', () => [h('p', {}, b.fix.ready ? `Con tu peso y lo que has comido estas 4 semanas, he ${b.fix.percent < 0 ? 'bajado' : 'subido'} tu gasto un ${Math.abs(b.fix.percent)} %. Se va ajustando solo.` : b.fix.odd ? 'Tu peso y lo que apuntas no cuadran entre sí. Casi siempre es comida que se queda sin apuntar: aceite, salsas, picoteo. Mientras, uso solo la fórmula.' : `De momento es una estimación con fórmulas: puede fallar un 10 % o más. Cuando lleves 4 o 5 semanas de plan (hacia el ${dateText(b.fix.from > b.date ? b.fix.from : addDays(b.date, 7), { day: 'numeric', month: 'long' })}), con 3 pesadas por semana y la comida apuntada, la corrijo con tu peso real.`), h('p', { class: 'peq' }, h('a', { href: '#evidencia/balance' }, 'Cómo se corrige'))]);
 function bodyFold() {
   const s = c().settings().body, v = { ...s }; return fold('cuerpo', 'Tus datos para la fórmula', [s.sex === 'h' ? 'Hombre' : s.sex === 'm' ? 'Mujer' : null, s.height && `${fmt(s.height)} m`, s.age && `${s.age} años`].filter(Boolean).join(', '), () => h('form', { class: 'ficha', onsubmit: (e) => { e.preventDefault(); if ([v.height, v.age].some(Number.isNaN)) return toast('Revisa los números', true); act(() => c().saveSettings({ body: v }), 'Guardado'); } },
-    choices([['h', 'Hombre'], ['m', 'Mujer']], s.sex, (x) => { v.sex = x; }, { label: 'Fórmula', cls: 'dos' }), h('div', { class: 'par' }, field('b-altura', 'Altura', numInput('b-altura', s.height ? Math.round(s.height * 100) : null, (x) => { v.height = x == null ? null : x / 100; }), 'cm'), field('b-anos', 'Edad', numInput('b-anos', s.age, (x) => { v.age = x; }), 'años')), h('button', { class: 'ancho', type: 'submit' }, 'Guardar')));
+    choices([['h', 'Hombre'], ['m', 'Mujer']], s.sex, (x) => { v.sex = x; }, { label: 'Fórmula', cls: 'dos' }), h('div', { class: 'par' }, field('b-altura', 'Altura', numInput('b-altura', s.height ? Math.round(s.height * 100) : null, (x) => { v.height = x == null ? null : x / 100; }), 'cm'), field('b-anos', 'Edad', numInput('b-anos', s.age, (x) => { v.age = x; }), 'años')), h('button', { class: 'ancho', type: 'submit' }, 'Guardar'), phonePlace(() => app.render())));
 }

@@ -19,8 +19,9 @@ export const sportKcal = ({ kind, minutes, rpe }, body) => Math.max(0, ((metOf(k
 export const stepsKcal = (steps, body) => (steps * body.weight) / 3000; // 100 pasos por minuto son 3 veces el reposo: 2 de más
 
 // sports: [{ kind, name, minutes, rpe }]. La cinta ya va en los pasos si los hay: no se cuenta dos veces.
-export function dayEnergy({ body, steps = 0, sports = [], sleep = null, factor = 1 }) {
-  const rest = resting(body), list = sports.map((s) => ({ ...s, inSteps: s.kind === 'cinta' && steps > 0 })).map((s) => ({ ...s, kcal: s.inSteps ? 0 : sportKcal(s, body) }));
+// beltApart: en la cinta el iPhone se queda en la mesa, así que sus pasos no están y se cuenta aparte.
+export function dayEnergy({ body, steps = 0, sports = [], sleep = null, factor = 1, beltApart = false }) {
+  const rest = resting(body), list = sports.map((s) => ({ ...s, inSteps: s.kind === 'cinta' && steps > 0 && !beltApart })).map((s) => ({ ...s, kcal: s.inSteps ? 0 : sportKcal(s, body) }));
   const walk = stepsKcal(steps ?? 0, body), awake = 24 - (sleep ?? SLEEP) - sum(list.map((s) => s.minutes)) / 60 - (steps ?? 0) / 6000, light = (rest / 24) * (DESK - 1) * Math.max(0, awake);
   const move = walk + sum(list.map((s) => s.kcal)), saved = move * SAVED, raw = (rest + light + move - saved) / (1 - DIGESTION);
   return { rest, light, walk, sports: list, saved, digestion: raw * DIGESTION, fix: raw * (factor - 1), total: raw * factor };
